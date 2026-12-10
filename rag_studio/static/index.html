@@ -1,0 +1,1370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Studio — Dissected RAG Pipeline</title>
+<style>
+:root{
+  --bg:#0b1020; --bg2:#0f172a; --panel:#111a2e; --panel2:#16213a; --line:#22304d; --line2:#2c3d60;
+  --text:#e5ecf6; --muted:#8ea0bd; --dim:#5f7192;
+  --cyan:#22d3ee; --violet:#a78bfa; --green:#34d399; --amber:#fbbf24; --red:#f87171; --pink:#f472b6;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13.5px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+a{color:var(--cyan)}
+.mono{font-family:var(--mono)}
+/* header */
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);
+  background:linear-gradient(110deg,#0f172a 0%,#13203a 60%,#0e3a4a 100%);position:sticky;top:0;z-index:20}
+.logo{width:34px;height:34px;border-radius:9px;background:conic-gradient(from 210deg,var(--cyan),var(--violet),var(--green),var(--cyan));
+  display:grid;place-items:center;font-weight:800;color:#0b1020;font-size:14px}
+header h1{font-size:16px;margin:0;letter-spacing:.2px}
+header .sub{color:var(--muted);font-size:12px}
+.chips{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);
+  background:#0d1528;font-size:12px;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.warn{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.dot.run{background:var(--cyan);box-shadow:0 0 8px var(--cyan);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.35}}
+/* layout */
+.wrap{display:grid;grid-template-columns:340px 1fr;min-height:calc(100vh - 59px)}
+aside{border-right:1px solid var(--line);background:var(--bg2);padding:14px;overflow:auto;max-height:100vh;position:sticky;top:59px}
+main{padding:16px 18px 40px;min-width:0}
+.sec{margin-bottom:16px}
+.sec h3{font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.sec h3 .n{width:18px;height:18px;border-radius:5px;background:var(--cyan);color:#0b1020;display:grid;place-items:center;font-size:11px;font-weight:800}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+.row{display:flex;gap:8px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+label.f{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+label.f b{color:var(--text);font-weight:600;float:right;font-family:var(--mono)}
+select,input[type=text],textarea{width:100%;background:#0b1326;border:1px solid var(--line2);border-radius:8px;padding:7px 9px;outline:none}
+select:focus,input:focus,textarea:focus{border-color:var(--cyan)}
+textarea{resize:vertical}
+input[type=range]{width:100%;accent-color:var(--cyan)}
+.btn{border:1px solid var(--line2);background:var(--panel2);border-radius:8px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--cyan)}
+.btn.primary{background:linear-gradient(90deg,#0891b2,#7c3aed);border:0;font-weight:700;color:white}
+.btn.primary:disabled{opacity:.5;cursor:wait}
+.btn.sm{padding:4px 9px;font-size:12px}
+.btn.big{width:100%;padding:11px;font-size:14px}
+.seg{display:flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.seg button{flex:1;border:0;background:transparent;padding:6px 4px;cursor:pointer;font-size:12px;color:var(--muted)}
+.seg button.on{background:var(--cyan);color:#0b1020;font-weight:700}
+.check{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:8px}
+.hint{font-size:11.5px;color:var(--dim);margin-top:4px}
+.warn{color:var(--amber)}
+.drop{border:1.5px dashed var(--line2);border-radius:10px;padding:16px;text-align:center;color:var(--muted);cursor:pointer;transition:.15s}
+.drop.over,.drop:hover{border-color:var(--cyan);background:#0c1a2c;color:var(--text)}
+.drop b{color:var(--cyan)}
+.doclist{margin-top:10px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.doc{display:flex;align-items:center;gap:8px;background:#0b1326;border:1px solid var(--line);border-radius:8px;padding:6px 8px;cursor:pointer}
+.doc:hover{border-color:var(--line2)}
+.doc .sw{width:4px;align-self:stretch;border-radius:3px}
+.doc .nm{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc .mt{font-size:11px;color:var(--dim)}
+.doc .x{margin-left:auto;color:var(--dim);border:0;background:none;cursor:pointer;font-size:15px}
+.doc .x:hover{color:var(--red)}
+.tag{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:999px;border:1px solid var(--line2);color:var(--muted);margin:2px 3px 0 0}
+/* pipeline */
+.pipe{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px}
+.phase{font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;font-weight:700;margin:2px 0 8px}
+.phase.a{color:var(--violet)} .phase.b{color:var(--cyan)}
+.stages{display:grid;grid-template-columns:repeat(5,1fr);gap:22px;position:relative}
+.stage{position:relative;border:1px solid var(--line2);border-radius:11px;padding:9px 11px;background:#0d1529;min-height:78px;transition:.25s}
+.stage:not(:last-child)::after{content:"";position:absolute;right:-22px;top:50%;width:22px;height:2px;background:var(--line2)}
+.stage.running{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(34,211,238,.12),0 0 24px rgba(34,211,238,.15)}
+.stage.running::after{background:linear-gradient(90deg,var(--cyan),transparent);background-size:200% 100%;animation:flow .8s linear infinite}
+.stage.done{border-color:rgba(52,211,153,.55)}
+.stage.done:not(:last-child)::after{background:var(--green)}
+@keyframes flow{from{background-position:100% 0}to{background-position:-100% 0}}
+.stage .t{display:flex;align-items:center;gap:7px;font-weight:700;font-size:13px}
+.stage .ic{font-size:15px}
+.stage .ms{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.stage .m{font-size:11.5px;color:var(--muted);margin-top:5px}
+.stage .bar{height:3px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
+.stage .bar i{display:block;height:100%;width:0;background:var(--cyan);transition:width .2s}
+.stage.done .bar i{background:var(--green);width:100%!important}
+.qstages .stage .bar i{background:var(--cyan)}
+.vlink{height:16px;margin-left:calc(80% + 6px);border-left:2px dashed var(--green);position:relative}
+.vlink span{position:absolute;left:8px;top:0;font-size:10.5px;color:var(--green)}
+/* KPIs */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi .v{font-size:20px;font-weight:750;font-family:var(--mono);letter-spacing:-.5px}
+.kpi .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.kpi .s{font-size:11px;color:var(--dim)}
+/* tabs */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:14px;flex-wrap:wrap}
+.tabs button{border:0;background:none;padding:9px 13px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;font-weight:600}
+.tabs button.on{color:var(--text);border-color:var(--cyan)}
+.tabs button .badge{font-size:10px;background:var(--panel2);border-radius:999px;padding:1px 6px;margin-left:5px;color:var(--muted)}
+.tab{display:none}.tab.on{display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.g-wide{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.panel h4{margin:0 0 10px;font-size:12.5px;display:flex;align-items:center;gap:8px}
+.panel h4 .r{margin-left:auto;font-weight:400;color:var(--dim);font-size:11.5px}
+.empty{color:var(--dim);text-align:center;padding:30px 10px;font-size:13px}
+/* log */
+.log{height:340px;overflow:auto;background:#070c18;border:1px solid var(--line);border-radius:9px;padding:8px 10px;font:11.5px/1.55 var(--mono)}
+.log div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log .ts{color:var(--dim)}
+.k-stage{color:var(--violet)} .k-chunk{color:var(--cyan)} .k-vector{color:var(--green)} .k-store{color:var(--amber)}
+.k-index{color:var(--pink)} .k-err{color:var(--red)} .k-ok{color:var(--green);font-weight:700}
+.tiles{display:flex;flex-wrap:wrap;gap:4px;min-height:60px;max-height:200px;overflow:auto;align-content:flex-start}
+.tile{height:22px;border-radius:4px;opacity:.85;animation:pop .25s ease-out;cursor:pointer;position:relative}
+.tile.emb::after{content:"";position:absolute;inset:0;border-radius:4px;box-shadow:inset 0 0 0 2px #fff6}
+.tile.stored{opacity:1}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+canvas{display:block;width:100%}
+/* chunks */
+.chunks{display:flex;flex-direction:column;gap:8px;max-height:640px;overflow:auto}
+.ck{border:1px solid var(--line);border-left:4px solid;border-radius:9px;padding:8px 10px;background:#0c1427}
+.ck .h{display:flex;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:4px;flex-wrap:wrap}
+.ck .h b{color:var(--text)}
+.ck .b{font-size:12.5px;color:#cfd8e6}
+.ov{background:rgba(251,191,36,.18);color:#fde68a;border-radius:3px}
+.mk{background:rgba(34,211,238,.22);color:#a5f3fc;border-radius:3px;padding:0 2px}
+.docmap{display:flex;flex-direction:column;gap:8px}
+.dm-row .nm{font-size:11.5px;color:var(--muted);margin-bottom:3px}
+.dm-bar{position:relative;height:16px;background:#0b1326;border-radius:4px;overflow:hidden}
+.dm-bar i{position:absolute;top:2px;bottom:2px;border-radius:3px;opacity:.7}
+.dm-bar i.o{opacity:.35;top:0;bottom:0;background:var(--amber)!important}
+/* tables */
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.6px;padding:6px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+td{padding:5px 8px;border-bottom:1px solid #1a2540}
+tr:hover td{background:#0e1830}
+.tbl{max-height:380px;overflow:auto}
+.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-family:var(--mono);background:var(--panel2)}
+.wbar{height:6px;border-radius:3px;background:var(--cyan)}
+.terms{display:flex;flex-wrap:wrap;gap:5px}
+.term{font-family:var(--mono);font-size:11.5px;padding:2px 8px;border-radius:6px;background:#0c1830;border:1px solid var(--line2)}
+.term small{color:var(--dim)}
+/* query */
+.qbox{display:flex;gap:8px}
+.qbox input{flex:1;font-size:15px;padding:11px 13px}
+.samples{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.samples button{border:1px solid var(--line2);background:#0c1528;color:var(--muted);border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px}
+.samples button:hover{color:var(--text);border-color:var(--cyan)}
+.res{border:1px solid var(--line);border-left:4px solid;border-radius:10px;padding:9px 11px;background:#0c1427;margin-bottom:8px;transition:.2s}
+.res.hl{box-shadow:0 0 0 2px var(--cyan)}
+.res .h{display:flex;align-items:center;gap:10px;font-size:12px;margin-bottom:5px}
+.res .sc{margin-left:auto;font-family:var(--mono);font-weight:700}
+.res .sb{height:4px;background:var(--line);border-radius:2px;margin-bottom:6px}
+.res .sb i{display:block;height:100%;border-radius:2px}
+.answer{font-size:14.5px;line-height:1.6;min-height:60px;white-space:pre-wrap}
+.cite{background:rgba(34,211,238,.18);color:var(--cyan);border-radius:4px;padding:0 4px;cursor:pointer;font-size:12px;font-weight:700}
+.prompt{white-space:pre-wrap;font:11.5px/1.5 var(--mono);background:#070c18;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:300px;overflow:auto;color:#bcd}
+.prompt .ctx{color:#a5f3fc}
+.wf{display:flex;flex-direction:column;gap:6px}
+.wf .r{display:grid;grid-template-columns:110px 1fr 70px;gap:8px;align-items:center;font-size:12px}
+.wf .r .t{height:12px;background:#0b1326;border-radius:3px;position:relative}
+.wf .r .t i{position:absolute;top:0;bottom:0;border-radius:3px;min-width:2px}
+.wf .r .v{text-align:right;font-family:var(--mono);color:var(--muted)}
+.callout{border-radius:10px;padding:10px 12px;font-size:12.5px;margin-top:10px}
+.callout.warn{background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.35);color:#fde68a}
+.callout.info{background:rgba(34,211,238,.07);border:1px solid rgba(34,211,238,.3);color:#bdeffa}
+.callout.ok{background:rgba(52,211,153,.08);border:1px solid rgba(52,211,153,.35);color:#bbf7d0}
+.callout.bad{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.35);color:#fecaca}
+.big{font-size:28px;font-weight:800;font-family:var(--mono)}
+.tip{position:fixed;pointer-events:none;z-index:50;max-width:340px;background:#0a1222;border:1px solid var(--line2);border-radius:8px;padding:8px 10px;font-size:12px;display:none;box-shadow:0 8px 30px #0008}
+.modal{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:60}
+.modal.on{display:flex}
+.modal .in{width:min(820px,92vw);max-height:84vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:14px;padding:16px 18px}
+.modal pre{white-space:pre-wrap;font-size:12.5px;color:#cfd8e6}
+.learn h5{margin:0 0 6px;font-size:13px;color:var(--cyan)}
+.learn p,.learn li{color:#c7d2e3;font-size:12.8px}
+.learn ul{padding-left:18px;margin:6px 0}
+.toast{position:fixed;bottom:18px;right:18px;background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:10px 14px;z-index:70;display:none;max-width:420px}
+/* search */
+.swrap{padding:12px 18px;border-bottom:1px solid var(--line);background:var(--bg2)}
+.search{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.sbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sbar .in{min-width:240px}
+.sbar .in{flex:1;position:relative}
+.sbar .in span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:15px}
+.sbar input{padding:11px 12px 11px 36px;font-size:15px;border-radius:10px}
+.smeta{font-size:11.5px;color:var(--dim);margin-top:6px}
+.sres{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:12px;max-height:520px;overflow:auto}
+.sres h5{margin:0 0 8px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.hitdoc{border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px;background:#0c1427}
+.hitdoc .h{display:flex;gap:8px;align-items:center;font-size:12.5px;margin-bottom:4px}
+.snip{font-size:12.5px;color:#c7d2e3;padding:5px 8px;border-left:2px solid var(--line2);margin:5px 0;cursor:pointer;border-radius:0 6px 6px 0}
+.snip:hover{background:#0f1b33;border-left-color:var(--cyan)}
+.modal pre .mk{scroll-margin:80px}
+/* augment & generate */
+.tokbar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#0c1427;border:1px solid var(--line);margin:6px 0}
+.tokbar i{display:block;height:100%}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+.legend b{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.steps{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#c7d2e3}
+.steps li{margin:3px 0}
+.srcrow{display:flex;gap:8px;align-items:center;font-size:12px;padding:5px 8px;border:1px solid var(--line);border-left:3px solid;border-radius:7px;margin:5px 0;background:#0c1427}
+.srcrow.drop{opacity:.55;border-style:dashed}
+.srcrow .x{margin-left:auto;color:var(--muted)}
+.gauge{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.gauge div{flex:1;min-width:90px;background:#0c1427;border:1px solid var(--line);border-radius:9px;padding:7px 9px}
+.gauge b{display:block;font:600 16px var(--mono)}
+.gauge span{font-size:11px;color:var(--muted)}
+.sent{font-size:12.5px;padding:4px 8px;border-left:3px solid;margin:4px 0;border-radius:0 6px 6px 0;background:#0c1427}
+.prov{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.prov .card{border:1px solid var(--line);border-radius:11px;padding:10px;background:#0c1427;cursor:pointer}
+.prov .card.on{border-color:var(--cyan);box-shadow:0 0 0 1px var(--cyan) inset}
+.prov .card h6{margin:0 0 4px;font-size:13px;display:flex;gap:6px;align-items:center}
+.prov .card p{margin:0;font-size:11.5px;color:var(--muted)}
+.cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.pbar{height:6px;background:#0c1427;border-radius:3px;overflow:hidden;margin-top:4px}.pbar i{display:block;height:100%;background:var(--cyan)}
+textarea.tmpl{font:11.5px/1.5 var(--mono);min-height:150px}
+@media (max-width:1100px){.prov{grid-template-columns:1fr}}
+@media (max-width:1100px){.sres{grid-template-columns:1fr}}
+@media (max-width:1100px){.wrap{grid-template-columns:1fr}aside{position:static;max-height:none}.grid2,.g-wide,.grid3{grid-template-columns:1fr}.stages{grid-template-columns:repeat(2,1fr)}.stage::after{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">R</div>
+  <div>
+    <h1>RAG Studio <span style="color:var(--muted);font-weight:500">— the dissected RAG pipeline</span></h1>
+    <div class="sub">Upload → chunk → embed → store → index, live · then query, retrieve, augment and generate with every number visible</div>
+  </div>
+  <div class="chips">
+    <span class="chip"><span class="dot" id="dIndex"></span><span id="cIndex">No index</span></span>
+    <span class="chip"><span class="dot" id="dLLM"></span><span id="cLLM">Generator</span></span>
+    <span class="chip mono" id="cVer">—</span>
+  </div>
+</header>
+
+<div class="swrap">
+  <div class="search">
+    <div class="sbar">
+      <div class="in"><span>⌕</span><input type="text" id="sq" placeholder="Search your uploaded documents… (e.g. refund policy, chunk overlap)" autocomplete="off"></div>
+      <button class="btn" id="sGo">Search</button>
+      <button class="btn primary" id="sAsk" title="Run the full RAG pipeline and generate an answer">Ask for an answer →</button>
+      <button class="btn sm" id="sClear" style="display:none">Clear</button>
+    </div>
+    <div class="smeta" id="smeta">Searches every uploaded document as you type: ranked passages from the vector index plus exact word matches. Click a result to open it in the document.</div>
+    <div id="sout"></div>
+  </div>
+</div>
+<div class="wrap">
+<aside>
+  <div class="sec">
+    <h3><span class="n">1</span>Knowledge base</h3>
+    <div class="card">
+      <label class="f" style="margin-top:0">Use-case preset (from the M2 material)</label>
+      <div class="row">
+        <select id="preset"><option value="">— choose a preset —</option></select>
+        <button class="btn" id="loadPreset">Load</button>
+      </div>
+      <div id="presetInfo" class="hint"></div>
+      <div style="height:10px"></div>
+      <div class="drop" id="drop">
+        <div style="font-size:20px">⇪</div>
+        <div><b>Drop files</b> or click to upload</div>
+        <div class="hint">PDF · DOCX · TXT · MD · HTML · CSV · JSON (max 25 MB)</div>
+        <input type="file" id="file" multiple hidden accept=".pdf,.docx,.txt,.md,.html,.htm,.csv,.json">
+      </div>
+      <details style="margin-top:8px">
+        <summary style="cursor:pointer;color:var(--muted);font-size:12px">Paste text as a document</summary>
+        <input type="text" id="pasteName" placeholder="name.txt" style="margin-top:6px">
+        <textarea id="pasteText" rows="4" placeholder="Paste a policy, notes, a README…" style="margin-top:6px"></textarea>
+        <button class="btn sm" id="pasteAdd" style="margin-top:6px">Add document</button>
+      </details>
+      <div class="doclist" id="docs"></div>
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <span class="hint" id="docSummary"></span>
+        <button class="btn sm" id="reset">Reset all</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <h3><span class="n">2</span>Pipeline configuration</h3>
+    <div class="card">
+      <label class="f" style="margin-top:0">Chunking strategy</label>
+      <select id="strategy">
+        <option value="fixed">Fixed word windows + overlap (course chunk_text)</option>
+        <option value="sentence">Sentence-packing (whole sentences)</option>
+        <option value="paragraph">Structure-aware / recursive (paragraphs)</option>
+      </select>
+      <label class="f">Chunk size (max_words) <b id="vMax">80</b></label>
+      <input type="range" id="max_words" min="20" max="300" step="5">
+      <label class="f">Overlap (words) <b id="vOv">15</b></label>
+      <input type="range" id="overlap" min="0" max="100" step="1">
+      <div class="hint" id="ovHint"></div>
+      <label class="f">Embedder</label>
+      <select id="embedder">
+        <option value="word">TF-IDF word vectors (course default)</option>
+        <option value="char">TF-IDF char n-grams 3–5 (morphology-robust)</option>
+      </select>
+      <label class="check"><input type="checkbox" id="stop_words"> English stop-word removal</label>
+      <label class="check"><input type="checkbox" id="bigrams"> Include bigrams (ngram 1–2)</label>
+      <label class="check"><input type="checkbox" id="sublinear_tf"> Sublinear TF (1 + log tf)</label>
+      <label class="f">Top-K <b id="vK">3</b></label>
+      <input type="range" id="top_k" min="1" max="10" step="1">
+      <label class="f">Relevance threshold <b id="vTh">0.10</b></label>
+      <input type="range" id="threshold" min="0" max="0.6" step="0.01">
+      <label class="f">IVF nprobe (clusters searched) <b id="vNp">2</b></label>
+      <input type="range" id="nprobe" min="1" max="8" step="1">
+      <label class="f">Persona (system role in the prompt)</label>
+      <textarea id="persona" rows="2"></textarea>
+      <label class="f">Live replay speed</label>
+      <div class="seg" id="speed">
+        <button data-v="instant">Instant</button><button data-v="fast">Fast</button><button data-v="normal">Normal</button><button data-v="slow">Slow-mo</button>
+      </div>
+      <div style="height:12px"></div>
+      <button class="btn primary big" id="run">▶ Run live indexing</button>
+      <div class="hint" id="staleHint" style="text-align:center;margin-top:6px"></div>
+    </div>
+  </div>
+</aside>
+
+<main>
+  <div class="pipe">
+    <div class="phase a">Phase A — Indexing (offline, once per corpus change)</div>
+    <div class="stages" id="stagesA">
+      <div class="stage" data-s="ingest"><div class="t"><span class="ic">📄</span>Ingest<span class="ms"></span></div><div class="m">load + parse</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="chunk"><div class="t"><span class="ic">✂️</span>Chunk<span class="ms"></span></div><div class="m">split into passages</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="embed"><div class="t"><span class="ic">🧮</span>Embed<span class="ms"></span></div><div class="m">text → vectors</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="store"><div class="t"><span class="ic">🗄️</span>Vector store<span class="ms"></span></div><div class="m">persist vectors + metadata</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="index"><div class="t"><span class="ic">🧭</span>Index<span class="ms"></span></div><div class="m">inverted · IVF · map</div><div class="bar"><i></i></div></div>
+    </div>
+    <div class="vlink"><span>search happens here</span></div>
+    <div class="phase b">Phase B — Query time (every question)</div>
+    <div class="stages qstages" id="stagesB">
+      <div class="stage" data-s="q"><div class="t"><span class="ic">💬</span>User query<span class="ms"></span></div><div class="m">—</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="embed_query"><div class="t"><span class="ic">🧮</span>Embed query<span class="ms"></span></div><div class="m">same embedder</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="search"><div class="t"><span class="ic">🎯</span>Retrieve top-K<span class="ms"></span></div><div class="m">cosine similarity</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="augment"><div class="t"><span class="ic">🧩</span>Augment<span class="ms"></span></div><div class="m">context + question</div><div class="bar"><i></i></div></div>
+      <div class="stage" data-s="generate"><div class="t"><span class="ic">✨</span>Generate<span class="ms"></span></div><div class="m">LLM → grounded answer</div><div class="bar"><i></i></div></div>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="tabs" id="tabs">
+    <button data-t="live" class="on">Live indexing</button>
+    <button data-t="chunks">Chunks<span class="badge" id="bChunks">0</span></button>
+    <button data-t="embed">Embeddings</button>
+    <button data-t="space">Vector space</button>
+    <button data-t="db">Index &amp; DB</button>
+    <button data-t="query">Query lab</button>
+    <button data-t="gen">Augment &amp; Generate</button>
+    <button data-t="eval">Evaluation</button>
+    <button data-t="learn">Learn</button>
+  </div>
+
+  <!-- LIVE -->
+  <section class="tab on" id="t-live">
+    <div class="g-wide">
+      <div class="panel">
+        <h4>Event stream <span class="r" id="evCount">0 events</span></h4>
+        <div class="log" id="log"><div class="ts">Waiting… load a preset or upload files, then press “Run live indexing”.</div></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel">
+          <h4>Chunk stream <span class="r">tile width ∝ words · outline = embedded · solid = stored</span></h4>
+          <div class="tiles" id="tiles"></div>
+        </div>
+        <div class="panel">
+          <h4>Stage timing waterfall <span class="r" id="wall"></span></h4>
+          <div class="wf" id="waterfall"><div class="empty">No run yet</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div class="panel"><h4>Chunk size distribution (words) <span class="r" id="histMeta"></span></h4><canvas id="hist" height="170"></canvas></div>
+      <div class="panel"><h4>Chunks per document</h4><canvas id="perDoc" height="170"></canvas></div>
+    </div>
+  </section>
+
+  <!-- CHUNKS -->
+  <section class="tab" id="t-chunks">
+    <div class="g-wide">
+      <div class="panel">
+        <h4>Chunks <span class="r"><span class="ov">&nbsp;highlight&nbsp;</span> = overlap carried from previous chunk</span></h4>
+        <div class="row" style="margin-bottom:8px"><select id="ckDoc" style="max-width:240px"></select><input type="text" id="ckSearch" placeholder="Filter chunks by text…"></div>
+        <div class="chunks" id="chunkList"></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel"><h4>Document map <span class="r">chunk spans across each document</span></h4><div class="docmap" id="docmap"></div></div>
+        <div class="panel"><h4>Chunking statistics</h4><div id="ckStats"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- EMBED -->
+  <section class="tab" id="t-embed">
+    <div class="grid3">
+      <div class="panel"><h4>Embedding matrix</h4><div id="embStats"></div></div>
+      <div class="panel"><h4>Rare terms (high IDF) <span class="r">most discriminative</span></h4><div class="tbl" id="rare"></div></div>
+      <div class="panel"><h4>Common terms (low IDF) <span class="r">least discriminative</span></h4><div class="tbl" id="common"></div></div>
+    </div>
+    <div class="g-wide" style="margin-top:14px">
+      <div class="panel"><h4>Term-weight heatmap <span class="r">rows = chunks · cols = most frequent top terms</span></h4><canvas id="heat" height="320"></canvas></div>
+      <div class="panel"><h4>Inspect a vector</h4>
+        <select id="vecSel"></select>
+        <div id="vecInfo" style="margin-top:10px"></div>
+        <canvas id="vecBars" height="220" style="margin-top:6px"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- SPACE -->
+  <section class="tab" id="t-space">
+    <div class="g-wide">
+      <div class="panel">
+        <h4>Vector space (PCA → 2-D) <span class="r" id="pcaVar"></span></h4>
+        <div class="row" style="margin-bottom:8px">
+          <div class="seg" id="colorBy" style="width:260px"><button data-v="doc" class="on">Color by document</button><button data-v="cluster">by IVF cluster</button></div>
+          <span class="hint">Hover a point to read its chunk. Run a query to plot it (★) with lines to its top-K.</span>
+        </div>
+        <canvas id="scatter" height="440"></canvas>
+      </div>
+      <div class="panel"><h4>Chunk-to-chunk cosine similarity <span class="r" id="simMeta"></span></h4><canvas id="simmap" height="440"></canvas></div>
+    </div>
+  </section>
+
+  <!-- DB -->
+  <section class="tab" id="t-db">
+    <div class="grid3">
+      <div class="panel"><h4>Storage footprint</h4><canvas id="mem" height="150"></canvas><div id="memInfo" class="hint"></div></div>
+      <div class="panel"><h4>IVF clusters (coarse quantiser) <span class="r" id="ivfMeta"></span></h4><canvas id="ivf" height="150"></canvas></div>
+      <div class="panel"><h4>Index build breakdown</h4><div id="idxInfo"></div></div>
+    </div>
+    <div class="g-wide" style="margin-top:14px">
+      <div class="panel"><h4>Vector store records <span class="r" id="recCount"></span></h4><div class="tbl" id="records"></div></div>
+      <div class="panel"><h4>Inverted index explorer</h4>
+        <div class="row"><input type="text" id="termIn" placeholder="term, e.g. refund"><button class="btn" id="termGo">Look up</button></div>
+        <div id="postings" style="margin-top:10px"><div class="hint">The inverted index maps every vocabulary term to the chunks that contain it (its postings list) with the TF-IDF weight.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- QUERY -->
+  <section class="tab" id="t-query">
+    <div class="panel">
+      <div class="qbox">
+        <input type="text" id="q" placeholder="Ask a question about your documents…">
+        <select id="genMode" style="width:170px" title="Which model writes the answer (set up in the Augment &amp; Generate tab)"><option value="auto">Auto provider</option><option value="claude">Claude</option><option value="ollama">Local model (Ollama)</option><option value="extractive">Offline extractive</option></select>
+        <button class="btn primary" id="ask">Ask ⏎</button>
+      </div>
+      <div class="samples" id="samples"></div>
+    </div>
+    <div id="qOut" style="margin-top:14px"><div class="empty">Build the index, then ask something. Every stage of the query is timed and shown.</div></div>
+  </section>
+
+  <!-- AUGMENT & GENERATE -->
+  <section class="tab" id="t-gen">
+    <div class="grid2">
+      <div class="panel"><h4>Augmentation · how retrieved chunks become the prompt</h4>
+        <label class="f">Prompt template</label><select id="gTemplate"></select>
+        <textarea id="gTemplateText" class="tmpl" style="margin-top:6px" spellcheck="false"></textarea>
+        <div class="hint">Placeholders: <code>{persona}</code> <code>{context}</code> <code>{question}</code>. Editing a built-in template switches to Custom.</div>
+        <div class="grid2" style="margin-top:10px">
+          <div><label class="f">Context order</label><select id="gOrder">
+            <option value="relevance">Relevance (best first)</option><option value="reverse">Reverse (best next to the question)</option>
+            <option value="sandwich">Sandwich (best at both ends)</option><option value="document">Document order</option></select></div>
+          <div><label class="f">Context budget <b id="gBudgetV"></b></label><input type="range" id="gBudget" min="0" max="4000" step="100"><div class="hint">0 = no limit. Chunks that don't fit are truncated or dropped.</div></div>
+        </div>
+        <label class="check"><input type="checkbox" id="gFilter"> Drop chunks below the similarity threshold</label>
+        <label class="check"><input type="checkbox" id="gDedupe"> De-duplicate and trim overlapping text between chunks</label>
+        <label class="check"><input type="checkbox" id="gNames"> Show document names in source labels</label>
+        <label class="check"><input type="checkbox" id="gGuard"> No-context guard: if no source passes, answer “I don't have that information” without calling the model</label>
+      </div>
+      <div class="panel"><h4>Generation · which model writes the answer <span class="r" id="gResolved"></span></h4>
+        <div class="prov" id="gProv"></div>
+        <div id="gProvCfg" style="margin-top:12px"></div>
+        <div class="grid2" style="margin-top:10px">
+          <div><label class="f">Max output tokens <b id="gMaxV"></b></label><input type="range" id="gMax" min="64" max="4096" step="64"></div>
+          <div id="gEffortBox"><label class="f">Claude effort</label><select id="gEffort"><option value="low">low (fast, cheap)</option><option value="medium">medium</option><option value="high">high</option></select></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:14px"><h4>Try it <span class="r">uses the current index, persona and settings above</span></h4>
+      <div class="qbox"><input type="text" id="gq" placeholder="A question to run through augmentation and generation…">
+        <button class="btn primary" id="gAsk">Run in Query lab →</button>
+        <button class="btn" id="gCompare" title="Send the same augmented prompt to every available provider">Compare providers</button></div>
+      <div id="gCmp" style="margin-top:12px"></div>
+    </div>
+  </section>
+
+  <!-- EVAL -->
+  <section class="tab" id="t-eval">
+    <div class="g-wide">
+      <div class="panel">
+        <h4>Labelled questions <span class="r">question → document that should be retrieved</span></h4>
+        <div class="tbl" id="evalRows"></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="evalAdd">+ Add question</button><button class="btn primary" id="evalRun" style="margin-left:auto">Run Recall@K / MRR</button></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:14px">
+        <div class="panel"><h4>Retrieval quality</h4><div id="evalScore"><div class="empty">Run the evaluation</div></div></div>
+        <div class="panel"><h4>Experiment history <span class="r">change config → re-index → re-run</span></h4><div id="evalHist"><div class="empty">No runs yet</div></div></div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:14px"><h4>Per-question results</h4><div class="tbl" id="evalTable"></div></div>
+  </section>
+
+  <!-- LEARN -->
+  <section class="tab learn" id="t-learn">
+    <div class="grid3">
+      <div class="panel"><h5>The idea: an open-book exam</h5><p>A plain LLM answers from memory (closed book). RAG first <b>retrieves</b> relevant passages from your own documents and puts them in the prompt, so the model <b>generates</b> an answer grounded in that text, and can cite it.</p><p>RAG changes what the model <i>sees</i> at inference time, not its weights. That is the difference from fine-tuning.</p></div>
+      <div class="panel"><h5>Two phases</h5><ul><li><b>Indexing (offline):</b> documents → chunking → embedding → vector store/index.</li><li><b>Query time:</b> embed the question with the <i>same</i> embedder → top-K by cosine similarity → augment the prompt → generate.</li></ul><p>The pipeline shape stays the same whatever the embedder. Swapping TF-IDF for a neural model is a one-component change.</p></div>
+      <div class="panel"><h5>Tuning knobs you can try here</h5><ul><li><b>Chunk size:</b> smaller for dense text (the study-buddy preset uses 50 words).</li><li><b>Overlap:</b> 10–20% of the chunk size, so no fact is cut in half at a boundary.</li><li><b>Top-K:</b> 3–5 is a typical start. Too many chunks adds noise and cost (“lost in the middle”).</li><li><b>Threshold:</b> the score that separates relevant from irrelevant chunks in <i>your</i> data.</li></ul></div>
+      <div class="panel"><h5>Misconceptions</h5><ul><li>RAG doesn't make the model smarter. It changes what information the model has to work with.</li><li>More chunks doesn't mean a better answer.</li><li>RAG reduces hallucination, it doesn't eliminate it.</li><li>You don't always need a vector DB. In-memory search is fine for thousands of chunks.</li></ul></div>
+      <div class="panel"><h5>Debugging: which stage failed?</h5><ul><li><b>Retrieval failure:</b> the right chunk never reached the top-K (bad chunking or embedding, or the answer isn't in the corpus). Check the score distribution and the Evaluation tab.</li><li><b>Generation failure:</b> the right chunk was retrieved, but the answer ignored or misread it. Check the augmented prompt and tighten the grounding instructions.</li></ul></div>
+      <div class="panel"><h5>Toy → production</h5><ul><li>TF-IDF → neural embeddings (Voyage, text-embedding-3, sentence-transformers)</li><li>In-memory matrix → vector DB (FAISS, Chroma, Pinecone, pgvector). The IVF view here shows the ANN idea.</li><li>Fixed windows → semantic / structure-aware chunking</li><li>Single pass → re-ranking with a cross-encoder</li><li>No eval → Recall@K, MRR, faithfulness</li></ul></div>
+    </div>
+    <div class="panel" style="margin-top:14px"><h5>Cheatsheet</h5>
+      <table><tr><th>Term</th><th>Meaning</th></tr>
+      <tr><td>Chunking</td><td>Splitting documents into smaller retrievable passages.</td></tr>
+      <tr><td>Embedding</td><td>Turning text into a numeric vector that represents its content.</td></tr>
+      <tr><td>Vector store</td><td>Storage and search index for embeddings.</td></tr>
+      <tr><td>Cosine similarity</td><td>Closeness of two vectors by angle, not magnitude (1 = same direction).</td></tr>
+      <tr><td>Top-K</td><td>How many of the most similar chunks are retrieved per query.</td></tr>
+      <tr><td>Augmentation / grounding</td><td>Putting retrieved context in the prompt and telling the model to answer only from it.</td></tr>
+      <tr><td>IVF (inverted file)</td><td>An ANN index: cluster the vectors, then search only the nprobe nearest clusters.</td></tr>
+      <tr><td>Recall@K / MRR</td><td>Did the right chunk appear in the top-K? How high was it ranked (mean of 1/rank)?</td></tr>
+      </table>
+    </div>
+  </section>
+</main>
+</div>
+
+<div class="tip" id="tip"></div>
+<div class="modal" id="modal"><div class="in"><div class="row" style="justify-content:space-between"><h3 id="mTitle" style="margin:0"></h3><button class="btn sm" onclick="closeModal()">Close</button></div><div id="mMeta" class="hint" style="margin:6px 0 10px"></div><pre id="mBody"></pre></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ============================================================================
+// State & helpers
+// ============================================================================
+const S = { state:null, presets:{}, running:false, live:{chunks:[],vectors:{},stored:{},points:[],timings:{}},
+            lastQuery:null, evalHistory:[], colorBy:'doc', events:0 };
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d=0) => Number(n).toLocaleString(undefined,{maximumFractionDigits:d,minimumFractionDigits:d});
+const ms = v => v == null ? '—' : (v < 1 ? v.toFixed(3) : v < 100 ? v.toFixed(2) : fmt(v,0)) + ' ms';
+const bytes = b => b < 1024 ? b+' B' : b < 1048576 ? (b/1024).toFixed(1)+' KB' : (b/1048576).toFixed(2)+' MB';
+const CLUSTER_COLORS = ['#22d3ee','#a78bfa','#34d399','#fbbf24','#f472b6','#60a5fa','#fb923c','#4ade80','#e879f9','#f87171','#2dd4bf','#facc15','#93c5fd','#c4b5fd','#86efac','#fdba74'];
+
+async function api(path, opts={}) {
+  const r = await fetch(path, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const post = (p, body) => api(p, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body||{})});
+function toast(msg, ms_=3200){ const t=$('#toast'); t.innerHTML=msg; t.style.display='block'; clearTimeout(t._h); t._h=setTimeout(()=>t.style.display='none', ms_); }
+
+function canvasCtx(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.height_css || (cv.height_css = cv.getAttribute('height')*1);
+  cv.style.height = h+'px'; cv.width = w*dpr; cv.height = h*dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,w,h);
+  c.font = '11px -apple-system, Inter, sans-serif';
+  return [c, w, h];
+}
+function heatColor(t){ // 0..1 -> dark navy → cyan → white
+  t = Math.max(0, Math.min(1, t));
+  const a=[11,16,32], b=[8,145,178], c=[165,243,252];
+  const m = t<.6 ? [a,b,t/.6] : [b,c,(t-.6)/.4];
+  return `rgb(${m[0].map((v,i)=>Math.round(v+(m[1][i]-v)*m[2])).join(',')})`;
+}
+
+// ============================================================================
+// Boot
+// ============================================================================
+async function boot(){
+  S.presets = await api('/api/presets');
+  const sel = $('#preset');
+  for (const [k,v] of Object.entries(S.presets)) sel.insertAdjacentHTML('beforeend', `<option value="${k}">${esc(v.title)}</option>`);
+  sel.onchange = () => showPresetInfo(sel.value);
+  await refresh();
+  bindUI();
+}
+function showPresetInfo(k){
+  const p = S.presets[k];
+  $('#presetInfo').innerHTML = p ? `${esc(p.blurb)}<br>${p.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}` : '';
+}
+
+async function refresh(){
+  S.state = await api('/api/state');
+  renderSidebar(); renderHeader(); renderKPIs(); renderAll();
+}
+
+// ============================================================================
+// Sidebar
+// ============================================================================
+function renderSidebar(){
+  const st = S.state, c = st.config;
+  const colors = st.index ? Object.fromEntries(st.index.chunks.map(x=>[x.doc,x.color])) : {};
+  $('#docs').innerHTML = st.docs.map((d,i)=>`
+    <div class="doc" data-id="${d.id}">
+      <span class="sw" style="background:${colors[d.name]||'#3b4a6b'}"></span>
+      <div style="min-width:0"><div class="nm">${esc(d.name)}</div>
+      <div class="mt">${d.kind.toUpperCase()} · ${fmt(d.words)} words · ${d.pages} pg · ${bytes(d.bytes)} · parse ${ms(d.parse_ms)}</div></div>
+      <button class="x" title="Remove" data-del="${d.id}">×</button>
+    </div>`).join('') || '<div class="hint" style="text-align:center;padding:8px">No documents yet</div>';
+  const w = st.docs.reduce((a,d)=>a+d.words,0);
+  $('#docSummary').textContent = st.docs.length ? `${st.docs.length} docs · ${fmt(w)} words · ~${fmt(st.docs.reduce((a,d)=>a+d.est_tokens,0))} tokens` : '';
+  if (st.preset) { $('#preset').value = st.preset; showPresetInfo(st.preset); }
+  // config
+  $('#strategy').value = c.strategy; $('#max_words').value = c.max_words; $('#overlap').value = c.overlap;
+  $('#embedder').value = c.embedder || 'word';
+  $('#stop_words').checked = c.stop_words; $('#bigrams').checked = c.ngram_max > 1; $('#sublinear_tf').checked = c.sublinear_tf;
+  $('#top_k').value = c.top_k; $('#threshold').value = c.threshold; $('#nprobe').value = c.nprobe; $('#persona').value = c.persona;
+  $$('#speed button').forEach(b => b.classList.toggle('on', b.dataset.v === c.speed));
+  updateLabels();
+  const stale = st.index && st.index.stale;
+  $('#staleHint').innerHTML = !st.docs.length ? '' : !st.index ? '<span class="warn">Index not built yet</span>' :
+    stale ? '<span class="warn">⚠ Config or documents changed. Re-run indexing.</span>' : '<span style="color:var(--green)">✓ Index is up to date</span>';
+}
+function updateLabels(){
+  const mw = +$('#max_words').value, ov = +$('#overlap').value;
+  $('#vMax').textContent = mw; $('#vOv').textContent = ov; $('#vK').textContent = $('#top_k').value;
+  $('#vTh').textContent = (+$('#threshold').value).toFixed(2); $('#vNp').textContent = $('#nprobe').value;
+  const pct = ov / mw * 100;
+  $('#ovHint').innerHTML = ov === 0 ? '<span class="warn">⚠ No overlap: a sentence can be sliced in half right where the answer is.</span>'
+    : ov >= mw ? '<span class="warn">⚠ Overlap must be smaller than the chunk size.</span>'
+    : `${pct.toFixed(0)}% of chunk size ${pct >= 10 && pct <= 20 ? '<span style="color:var(--green)">· within the 10–20% guideline</span>' : '<span class="warn">· guideline is 10–20%</span>'}`;
+}
+function renderHeader(){
+  const st = S.state;
+  const di = $('#dIndex'); di.className = 'dot ' + (S.running ? 'run' : st.index ? (st.index.stale ? 'warn' : 'on') : '');
+  $('#cIndex').textContent = S.running ? 'Indexing…' : st.index ? (st.index.stale ? 'Index stale' : `Index ready · ${st.index.chunks.length} vectors`) : 'No index';
+  const pv=S.prov, g=S.gen; const res = pv?.auto_resolves_to;
+  const want = g?.provider && g.provider!=='auto' ? g.provider : res;
+  $('#dLLM').className = 'dot ' + (want==='extractive' ? 'warn' : 'on');
+  $('#cLLM').textContent = !pv ? 'Generator: checking…' : want==='claude' ? `Generator: Claude · ${g?.claude_model||''}` :
+    want==='ollama' ? `Generator: local · ${g?.ollama_model || pv.ollama.models[0]?.name || 'Ollama'}` : 'Generator: offline extractive (no LLM set up)';
+  $('#cVer').textContent = st.index ? new Date(st.index.built_at*1000).toLocaleTimeString() : '—';
+}
+
+async function pushConfig(){
+  const cfg = {
+    strategy: $('#strategy').value, max_words: +$('#max_words').value,
+    overlap: Math.min(+$('#overlap').value, +$('#max_words').value - 1),
+    embedder: $('#embedder').value, stop_words: $('#stop_words').checked, ngram_max: $('#bigrams').checked ? 2 : 1,
+    sublinear_tf: $('#sublinear_tf').checked, top_k: +$('#top_k').value, threshold: +$('#threshold').value,
+    nprobe: +$('#nprobe').value, persona: $('#persona').value || 'a helpful assistant',
+    speed: ($$('#speed button.on')[0]||{}).dataset?.v || 'normal',
+  };
+  S.state.config = await post('/api/config', cfg);
+  const st = await api('/api/state'); S.state = st; renderSidebar(); renderHeader();
+}
+
+// ============================================================================
+// UI bindings
+// ============================================================================
+function bindUI(){
+  $$('#tabs button').forEach(b => b.onclick = () => {
+    $$('#tabs button').forEach(x=>x.classList.toggle('on', x===b));
+    $$('.tab').forEach(t=>t.classList.toggle('on', t.id==='t-'+b.dataset.t));
+    renderAll();
+  });
+  $('#loadPreset').onclick = async () => {
+    const k = $('#preset').value; if (!k) return toast('Pick a preset first');
+    await post('/api/preset/'+k); S.lastQuery = null; resetLive(); await refresh();
+    toast(`Loaded <b>${esc(S.presets[k].title)}</b>. Press “Run live indexing”.`);
+  };
+  const drop = $('#drop'), file = $('#file');
+  drop.onclick = () => file.click();
+  file.onchange = () => upload(file.files);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); };
+  $('#pasteAdd').onclick = async () => {
+    const t = $('#pasteText').value.trim(); if (!t) return;
+    await post('/api/text', {text:t, name:$('#pasteName').value}); $('#pasteText').value=''; $('#pasteName').value='';
+    await refresh();
+  };
+  $('#docs').onclick = async e => {
+    const del = e.target.dataset.del;
+    if (del) { e.stopPropagation(); await api('/api/docs/'+del, {method:'DELETE'}); return refresh(); }
+    const row = e.target.closest('.doc'); if (row) openDoc(row.dataset.id);
+  };
+  $('#reset').onclick = async () => { if (!confirm('Remove all documents and the index?')) return; await post('/api/reset'); S.lastQuery=null; S.evalHistory=[]; resetLive(); await refresh(); };
+  ['max_words','overlap','top_k','threshold','nprobe'].forEach(id => { $('#'+id).oninput = updateLabels; $('#'+id).onchange = pushConfig; });
+  ['strategy','embedder','stop_words','bigrams','sublinear_tf','persona'].forEach(id => $('#'+id).onchange = pushConfig);
+  $$('#speed button').forEach(b => b.onclick = () => { $$('#speed button').forEach(x=>x.classList.toggle('on',x===b)); pushConfig(); });
+  $('#run').onclick = runIndexing;
+  bindGen(); loadGen();
+  let sT; $('#sq').oninput = () => { clearTimeout(sT); sT = setTimeout(search, 220); };
+  $('#sq').onkeydown = e => { if (e.key==='Enter') search(); if (e.key==='Escape') clearSearch(); };
+  $('#sGo').onclick = search; $('#sClear').onclick = clearSearch;
+  $('#sAsk').onclick = () => { const q=$('#sq').value.trim(); if(!q) return; $('#q').value=q; $('#tabs button[data-t="query"]').click(); ask(); $('#tabs').scrollIntoView({behavior:'smooth'}); };
+  $('#ask').onclick = ask; $('#q').onkeydown = e => { if (e.key==='Enter') ask(); };
+  $$('#colorBy button').forEach(b => b.onclick = () => { $$('#colorBy button').forEach(x=>x.classList.toggle('on',x===b)); S.colorBy=b.dataset.v; drawScatter(); });
+  $('#ckDoc').onchange = renderChunks; $('#ckSearch').oninput = renderChunks;
+  $('#vecSel').onchange = renderVector;
+  $('#termGo').onclick = lookupTerm; $('#termIn').onkeydown = e => { if (e.key==='Enter') lookupTerm(); };
+  $('#evalAdd').onclick = () => { S.state.eval_set.push({q:'', doc:(S.state.docs[0]||{}).name||''}); renderEvalRows(); };
+  $('#evalRun').onclick = runEval;
+  window.onresize = () => renderAll();
+}
+
+async function upload(files){
+  if (!files || !files.length) return;
+  const fd = new FormData(); [...files].forEach(f => fd.append('files', f));
+  toast(`Uploading & parsing ${files.length} file(s)…`);
+  try {
+    const r = await api('/api/upload', {method:'POST', body:fd});
+    await refresh();
+    toast(`Parsed ${r.added.length} file(s): ${r.added.map(a=>`${esc(a.name)} (${fmt(a.words)} words, ${ms(a.parse_ms)})`).join(', ')}` +
+      (r.errors.length ? `<br><span class="warn">${r.errors.map(esc).join('<br>')}</span>` : ''), 6000);
+  } catch(e){ toast('<span class="warn">Upload failed: '+esc(e.message)+'</span>'); }
+  $('#file').value = '';
+}
+async function openDoc(id, words, pos){
+  const d = await api('/api/docs/'+id);
+  $('#mTitle').textContent = d.name;
+  $('#mMeta').textContent = `${d.loader} · ${fmt(d.words)} words · ${fmt(d.chars)} chars · ${d.pages} page(s) · ~${fmt(d.est_tokens)} tokens`;
+  if (words && words.length) {
+    // highlight matches; mark the clicked one so we can scroll to it
+    const re = new RegExp('\\b(' + words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|') + ')\\w*', 'gi');
+    let out = '', last = 0, target = null, m;
+    while ((m = re.exec(d.text))) {
+      out += esc(d.text.slice(last, m.index));
+      const isT = target === null && pos != null && m.index >= pos - 2;
+      if (isT) target = true;
+      out += `<span class="mk"${isT?' id="mTarget"':''}>${esc(m[0])}</span>`;
+      last = m.index + m[0].length;
+    }
+    $('#mBody').innerHTML = out + esc(d.text.slice(last));
+    $('#modal').classList.add('on');
+    ($('#mTarget') || $('#mBody .mk'))?.scrollIntoView({block:'center'});
+  } else { $('#mBody').textContent = d.text; $('#modal').classList.add('on'); }
+}
+function closeModal(){ $('#modal').classList.remove('on'); }
+$('#modal').onclick = e => { if (e.target.id==='modal') closeModal(); };
+
+// ============================================================================
+// Live indexing (SSE)
+// ============================================================================
+function resetLive(){
+  S.live = {chunks:[],vectors:{},stored:{},points:[],timings:{}};
+  S.events = 0; $('#tiles').innerHTML=''; $('#log').innerHTML='';
+  $$('#stagesA .stage').forEach(s => { s.className='stage'; s.querySelector('.ms').textContent=''; s.querySelector('.bar i').style.width='0'; });
+  $$('#stagesB .stage').forEach(s => { s.className='stage'; s.querySelector('.ms').textContent=''; });
+}
+function log(cls, text){
+  const el = $('#log'); S.events++;
+  const t = new Date(); const ts = t.toLocaleTimeString([], {hour12:false}) + '.' + String(t.getMilliseconds()).padStart(3,'0');
+  el.insertAdjacentHTML('beforeend', `<div><span class="ts">${ts}</span> <span class="${cls}">${text}</span></div>`);
+  if (el.children.length > 1500) el.firstChild.remove();
+  el.scrollTop = el.scrollHeight; $('#evCount').textContent = `${fmt(S.events)} events`;
+}
+function setStage(name, status, msv, metric){
+  const el = $(`#stagesA .stage[data-s="${name}"]`); if (!el) return;
+  el.className = 'stage ' + status;
+  if (msv != null) el.querySelector('.ms').textContent = ms(msv);
+  if (metric) el.querySelector('.m').textContent = metric;
+}
+async function runIndexing(){
+  if (S.running) return;
+  if (!S.state.docs.length) return toast('Add documents first: upload files or load a preset.');
+  await pushConfig();
+  resetLive(); S.running = true; $('#run').disabled = true; renderHeader();
+  $$('#tabs button')[0].click();
+  const total = {chunk: S.state.docs.reduce((a,d)=>a+Math.max(1, Math.ceil(d.words/Math.max(1,S.state.config.max_words-S.state.config.overlap))),0)};
+  const es = new EventSource('/api/index/stream');
+  const finish = async ok => { es.close(); S.running=false; $('#run').disabled=false; await refresh(); if (ok) toast('✓ Index built. Explore the tabs or go to the <b>Query lab</b>.'); };
+  es.onerror = () => { log('k-err','stream closed'); finish(false); };
+  es.onmessage = ev => {
+    const e = JSON.parse(ev.data);
+    switch (e.type) {
+      case 'start': log('k-stage', `▶ indexing ${e.docs} document(s) · strategy=${e.config.strategy} · max_words=${e.config.max_words} · overlap=${e.config.overlap} · embedder=${e.config.embedder||'word'}`); break;
+      case 'stage':
+        setStage(e.stage, e.status, e.ms, e.metric);
+        log(e.status==='done'?'k-ok':'k-stage', e.status==='done' ? `✓ ${e.stage.toUpperCase()} done in ${ms(e.ms)} · ${e.metric}` : `→ ${e.stage.toUpperCase()} started`);
+        if (e.status==='done') { S.live.timings[e.stage]=e.ms; drawWaterfall(S.live.timings); }
+        break;
+      case 'ingest': log('k-stage', `  load ${esc(e.doc.name)} via ${e.doc.loader} · ${e.doc.pages} pg · ${fmt(e.doc.words)} words · ${bytes(e.doc.bytes)} · parse ${ms(e.doc.parse_ms)}`); break;
+      case 'chunk': {
+        const c = e.chunk; S.live.chunks.push(c);
+        const t = document.createElement('div'); t.className='tile'; t.id='tile'+c.id;
+        t.style.width = Math.max(8, Math.min(60, c.words/2.2))+'px'; t.style.background = c.color;
+        t.title = `#${c.id} · ${c.doc} · ${c.words} words`; t.onclick = () => showChunkModal(c);
+        $('#tiles').appendChild(t);
+        setBar('chunk', S.live.chunks.length / total.chunk);
+        log('k-chunk', `  chunk #${c.id} ← ${esc(c.doc)} [words ${c.start}–${c.end}] ${c.words}w${c.overlap?` (+${c.overlap} overlap)`:''} “${esc(c.text.slice(0,70))}…”`);
+        break; }
+      case 'embed_fit': log('k-vector', `  TfidfVectorizer.fit_transform → shape (${e.shape.join(' × ')}) · vocab ${fmt(e.vocab_size)} · nnz ${fmt(e.nnz)} · ${(e.sparsity*100).toFixed(2)}% sparse · ${ms(e.ms)}`); break;
+      case 'vector': {
+        const v = e.vector; S.live.vectors[v.id]=v; $('#tile'+v.id)?.classList.add('emb');
+        setBar('embed', Object.keys(S.live.vectors).length / S.live.chunks.length);
+        log('k-vector', `  vec #${v.id} nnz=${v.nnz} ‖v‖=${v.norm} top: ${v.top.slice(0,4).map(t=>`${esc(t[0])}:${t[1].toFixed(2)}`).join(' ')}`);
+        break; }
+      case 'store': {
+        const r = e.record; S.live.stored[r.chunk_id]=r; $('#tile'+r.chunk_id)?.classList.add('stored');
+        setBar('store', Object.keys(S.live.stored).length / S.live.chunks.length);
+        log('k-store', `  upsert ${r.id} {doc:${esc(r.doc)}, dims:${fmt(r.dims)}, nnz:${r.nnz}} ${bytes(r.bytes_sparse)} sparse`);
+        break; }
+      case 'index_part':
+        if (e.part==='inverted') log('k-index', `  inverted index: ${fmt(e.terms)} postings lists · avg ${e.avg_postings.toFixed(2)} chunks/term · max ${e.max_postings} · ${ms(e.ms)}`);
+        else log('k-index', `  IVF k-means: nlist=${e.nlist} · sizes [${e.sizes.join(', ')}] · ${ms(e.ms)}`);
+        setBar('index', e.part==='inverted'?.3:.6);
+        break;
+      case 'point': S.live.points.push(e.point); if (S.live.points.length % 5 === 0) setBar('index', .6 + .4*S.live.points.length/S.live.chunks.length); break;
+      case 'similarity': log('k-index', `  cosine similarity matrix ${e.n}×${e.n} computed`); break;
+      case 'done': log('k-ok', `■ DONE in ${ms(e.wall_ms)} wall · ${e.summary.chunks} chunks · ${fmt(e.summary.vocab)} dims · ${fmt(e.summary.nnz)} non-zeros`);
+        $('#wall').textContent = `compute only · wall ${ms(e.wall_ms)} incl. ${ms(e.replay_ms)} replay delay`; finish(true); break;
+      case 'error': log('k-err', '✗ '+esc(e.message)); toast('<span class="warn">'+esc(e.message)+'</span>'); finish(false); break;
+    }
+  };
+}
+function setBar(stage, frac){ const i = $(`#stagesA .stage[data-s="${stage}"] .bar i`); if (i) i.style.width = Math.min(100, frac*100)+'%'; }
+function showChunkModal(c){ $('#mTitle').textContent = `Chunk #${c.id}`; $('#mMeta').textContent = `${c.doc} · words ${c.start}–${c.end} · ${c.words} words · overlap ${c.overlap}`; $('#mBody').textContent = c.text; $('#modal').classList.add('on'); }
+
+// ============================================================================
+// Render: KPIs + tabs
+// ============================================================================
+function renderKPIs(){
+  const st = S.state, ix = st.index;
+  const words = st.docs.reduce((a,d)=>a+d.words,0);
+  const k = [
+    ['Documents', fmt(st.docs.length), `${fmt(st.docs.reduce((a,d)=>a+d.pages,0))} pages`],
+    ['Words', fmt(words), `~${fmt(words*1.33,0)} tokens`],
+    ['Chunks', ix ? fmt(ix.chunk_stats.count) : '—', ix ? `avg ${ix.chunk_stats.mean_words.toFixed(0)} ± ${ix.chunk_stats.std_words.toFixed(0)} words` : ''],
+    ['Overlap', ix ? ix.chunk_stats.redundancy_pct.toFixed(1)+'%' : '—', 'duplicated words'],
+    ['Dimensions', ix ? fmt(ix.embed_stats.dims) : '—', ix ? `avg ${ix.embed_stats.avg_nnz.toFixed(1)} non-zero` : ''],
+    ['Sparsity', ix ? (ix.embed_stats.sparsity*100).toFixed(1)+'%' : '—', 'zeros in matrix'],
+    ['Vector store', ix ? bytes(ix.store_stats.sparse_bytes) : '—', ix ? `dense would be ${bytes(ix.store_stats.dense_bytes)}` : ''],
+    ['IVF lists', ix ? ix.index_stats.nlist : '—', ix ? `nprobe ${st.config.nprobe}` : ''],
+    ['Build time', ix ? ms(Object.values(ix.timings).reduce((a,b)=>a+b,0)) : '—', 'compute only'],
+  ];
+  $('#kpis').innerHTML = k.map(([l,v,s])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  $('#bChunks').textContent = ix ? ix.chunks.length : 0;
+}
+function activeTab(){ return ($$('#tabs button.on')[0]||{}).dataset?.t; }
+function renderAll(){
+  renderKPIs();
+  const t = activeTab(), ix = S.state && S.state.index;
+  if (t==='live') { if (ix && !S.running) { drawWaterfall(ix.timings); if (!$('#tiles').children.length) rebuildTiles(); } drawHist(); drawPerDoc(); }
+  if (t==='chunks') { renderChunkFilters(); renderChunks(); renderDocMap(); renderChunkStats(); }
+  if (t==='embed') renderEmbed();
+  if (t==='space') { drawScatter(); drawSim(); }
+  if (t==='db') renderDB();
+  if (t==='query') { renderSamples(); if (S.lastQuery) renderQuery(S.lastQuery); }
+  if (t==='eval') { renderEvalRows(); }
+}
+function rebuildTiles(){
+  const ix = S.state.index; if (!ix) return;
+  $('#tiles').innerHTML = ix.chunks.map(c=>`<div class="tile emb stored" style="width:${Math.max(8,Math.min(60,c.words/2.2))}px;background:${c.color}" title="#${c.id} · ${esc(c.doc)} · ${c.words} words"></div>`).join('');
+  $$('#stagesA .stage').forEach(s => { s.className='stage done'; const t = ix.timings[s.dataset.s]; if (t!=null) s.querySelector('.ms').textContent = ms(t); });
+  const m = {ingest:`${S.state.docs.length} docs`, chunk:`${ix.chunk_stats.count} chunks · avg ${ix.chunk_stats.mean_words.toFixed(0)} words`,
+    embed:`${ix.chunks.length}×${fmt(ix.embed_stats.dims)} · ${(ix.embed_stats.sparsity*100).toFixed(1)}% sparse`,
+    store:`${ix.store_stats.records} vectors · ${bytes(ix.store_stats.sparse_bytes)}`, index:`IVF nlist=${ix.index_stats.nlist}`};
+  for (const [k,v] of Object.entries(m)) { const el=$(`#stagesA .stage[data-s="${k}"] .m`); if (el) el.textContent=v; }
+}
+function drawWaterfall(t){
+  const order = ['ingest','chunk','embed','store','index'], cols = {ingest:'#a78bfa',chunk:'#22d3ee',embed:'#34d399',store:'#fbbf24',index:'#f472b6'};
+  const tot = order.reduce((a,k)=>a+(t[k]||0),0) || 1; let acc = 0;
+  $('#waterfall').innerHTML = order.map(k => { const v=t[k]; const left=acc/tot*100, w=(v||0)/tot*100; acc+=v||0;
+    return `<div class="r"><span>${k}</span><div class="t"><i style="left:${left}%;width:${w}%;background:${cols[k]}"></i></div><span class="v">${v==null?'…':ms(v)}</span></div>`; }).join('') +
+    `<div class="r" style="border-top:1px solid var(--line);padding-top:5px"><b>total</b><div></div><span class="v"><b>${ms(tot)}</b></span></div>`;
+}
+function drawBars(cv, labels, values, colors, opts={}){
+  const [c,w,h] = canvasCtx(cv);
+  if (!values.length) { c.fillStyle='#5f7192'; c.fillText('No data yet', w/2-30, h/2); return; }
+  const pad = {l:34,r:8,t:10,b:opts.rot?46:22}, max = Math.max(...values, 1e-9);
+  const bw = (w-pad.l-pad.r)/values.length;
+  c.strokeStyle='#22304d'; c.fillStyle='#5f7192';
+  for (let i=0;i<=4;i++){ const y = pad.t+(h-pad.t-pad.b)*i/4; c.beginPath(); c.moveTo(pad.l,y); c.lineTo(w-pad.r,y); c.stroke();
+    c.fillText(opts.fmtY ? opts.fmtY(max*(1-i/4)) : fmt(max*(1-i/4), max<5?2:0), 2, y+4); }
+  values.forEach((v,i)=>{ const bh=(h-pad.t-pad.b)*v/max, x=pad.l+i*bw;
+    c.fillStyle = Array.isArray(colors)?colors[i]:colors; c.fillRect(x+Math.min(3,bw*.15), h-pad.b-bh, Math.max(1,bw-Math.min(6,bw*.3)), bh);
+    if (labels[i]!=null && (values.length<=24 || i%Math.ceil(values.length/24)===0)) { c.fillStyle='#8ea0bd';
+      if (opts.rot){ c.save(); c.translate(x+bw/2, h-pad.b+6); c.rotate(-Math.PI/4); c.textAlign='right'; c.fillText(String(labels[i]).slice(0,16),0,0); c.restore(); }
+      else { c.textAlign='center'; c.fillText(labels[i], x+bw/2, h-6); c.textAlign='left'; } } });
+  if (opts.line!=null){ const y=h-pad.b-(h-pad.t-pad.b)*opts.line/max; c.strokeStyle='#fbbf24'; c.setLineDash([4,4]); c.beginPath(); c.moveTo(pad.l,y); c.lineTo(w-pad.r,y); c.stroke(); c.setLineDash([]); c.fillStyle='#fbbf24'; c.fillText(opts.lineLabel||'', w-pad.r-90, y-4); }
+}
+function drawHist(){
+  const ix = S.state.index, chunks = S.running ? S.live.chunks : ix ? ix.chunks : [];
+  if (!chunks.length) return drawBars($('#hist'),[],[]);
+  const mx = Math.max(...chunks.map(c=>c.words)), bins = 12, step = Math.max(1, Math.ceil(mx/bins));
+  const counts = Array(bins).fill(0); chunks.forEach(c => counts[Math.min(bins-1, Math.floor(c.words/step))]++);
+  drawBars($('#hist'), counts.map((_,i)=>`${i*step}`), counts, '#22d3ee');
+  $('#histMeta').textContent = `${chunks.length} chunks · bin ${step} words`;
+}
+function drawPerDoc(){
+  const ix = S.state.index; if (!ix) return drawBars($('#perDoc'),[],[]);
+  const per = {}; ix.chunks.forEach(c => per[c.doc] = per[c.doc]||{n:0,color:c.color}); ix.chunks.forEach(c=>per[c.doc].n++);
+  const ks = Object.keys(per); drawBars($('#perDoc'), ks, ks.map(k=>per[k].n), ks.map(k=>per[k].color), {rot:true});
+}
+
+// ---- chunks tab
+function renderChunkFilters(){
+  const ix = S.state.index, sel = $('#ckDoc'), cur = sel.value;
+  const docs = ix ? [...new Set(ix.chunks.map(c=>c.doc))] : [];
+  sel.innerHTML = `<option value="">All documents</option>` + docs.map(d=>`<option ${d===cur?'selected':''}>${esc(d)}</option>`).join('');
+}
+function overlapHTML(c){
+  const words = c.text.split(/\s+/);
+  if (!c.overlap) return esc(c.text);
+  return `<span class="ov">${esc(words.slice(0,c.overlap).join(' '))}</span> ${esc(words.slice(c.overlap).join(' '))}`;
+}
+function renderChunks(){
+  const ix = S.state.index; const el = $('#chunkList');
+  if (!ix) { el.innerHTML = '<div class="empty">Run indexing to see chunks</div>'; return; }
+  const d = $('#ckDoc').value, q = $('#ckSearch').value.toLowerCase();
+  const list = ix.chunks.filter(c => (!d || c.doc===d) && (!q || c.text.toLowerCase().includes(q)));
+  el.innerHTML = list.slice(0,400).map(c=>`<div class="ck" style="border-left-color:${c.color}">
+    <div class="h"><b>#${c.id}</b><span>${esc(c.doc)}</span><span>words ${c.start}–${c.end}</span><span>${c.words} words · ${c.chars} chars · ~${c.est_tokens} tok</span>${c.overlap?`<span class="warn">↺ ${c.overlap} overlap</span>`:''}</div>
+    <div class="b">${overlapHTML(c)}</div></div>`).join('') + (list.length>400?`<div class="hint">…${list.length-400} more</div>`:'') || '<div class="empty">No matches</div>';
+}
+function renderDocMap(){
+  const ix = S.state.index; const el=$('#docmap'); if (!ix) { el.innerHTML='<div class="empty">—</div>'; return; }
+  const by = {}; ix.chunks.forEach(c => (by[c.doc] = by[c.doc]||[]).push(c));
+  el.innerHTML = Object.entries(by).slice(0,30).map(([doc,cs])=>{ const tot = Math.max(...cs.map(c=>c.end),1);
+    return `<div class="dm-row"><div class="nm">${esc(doc)} · ${cs.length} chunks</div><div class="dm-bar">${cs.map((c,i)=>
+      `<i style="left:${c.start/tot*100}%;width:${Math.max(.4,(c.end-c.start)/tot*100-.3)}%;background:${i%2?c.color:shade(c.color)}" title="#${c.id}: words ${c.start}–${c.end}"></i>`+
+      (c.overlap?`<i class="o" style="left:${c.start/tot*100}%;width:${c.overlap/tot*100}%"></i>`:'')).join('')}</div></div>`; }).join('');
+}
+function shade(hex){ const n=parseInt(hex.slice(1),16); const f=v=>Math.round(v*.6); return `rgb(${f(n>>16)},${f((n>>8)&255)},${f(n&255)})`; }
+function renderChunkStats(){
+  const ix=S.state.index; if (!ix) { $('#ckStats').innerHTML=''; return; }
+  const s=ix.chunk_stats, c=ix.config;
+  $('#ckStats').innerHTML = `<table>
+    <tr><td>Strategy</td><td class="mono">${c.strategy}</td></tr><tr><td>max_words / overlap</td><td class="mono">${c.max_words} / ${c.overlap}</td></tr>
+    <tr><td>Chunks</td><td class="mono">${s.count}</td></tr><tr><td>Words min / mean / max</td><td class="mono">${s.min_words} / ${s.mean_words.toFixed(1)} / ${s.max_words}</td></tr>
+    <tr><td>Std-dev</td><td class="mono">${s.std_words.toFixed(1)}</td></tr><tr><td>Overlap words (redundancy)</td><td class="mono">${fmt(s.overlap_words_total)} (${s.redundancy_pct.toFixed(1)}%)</td></tr>
+    <tr><td>Est. tokens in store</td><td class="mono">${fmt(s.est_tokens)}</td></tr></table>
+    <div class="callout info">A chunk is the unit of retrieval. If chunks are too large, one vector averages several ideas and matches poorly. If they are too small, each chunk loses context.</div>`;
+}
+
+// ---- embeddings tab
+function renderEmbed(){
+  const ix=S.state.index;
+  if (!ix){ ['#embStats','#rare','#common','#vecInfo'].forEach(s=>$(s).innerHTML='<div class="empty">—</div>'); return; }
+  const e=ix.embed_stats;
+  $('#embStats').innerHTML = `<div class="big">${ix.chunks.length} × ${fmt(e.dims)}</div><div class="hint">chunks × vocabulary dimensions</div>
+    <table style="margin-top:8px"><tr><td>Embedder</td><td class="mono" style="font-size:11px">${esc(e.embedder)}</td></tr>
+    <tr><td>Non-zeros</td><td class="mono">${fmt(e.nnz)}</td></tr><tr><td>Avg non-zeros / vector</td><td class="mono">${e.avg_nnz.toFixed(2)}</td></tr>
+    <tr><td>Sparsity</td><td class="mono">${(e.sparsity*100).toFixed(2)}%</td></tr><tr><td>Normalisation</td><td class="mono">L2 (‖v‖ = 1)</td></tr></table>
+    <div class="callout info">TF-IDF weights a term by how often it appears in the chunk, discounted by how many chunks contain it. It is keyword-based: “money back” will not match “refund”. A neural embedder fixes that.</div>`;
+  const tbl = rows => `<table><tr><th>term</th><th>idf</th><th>df</th></tr>${rows.map(r=>`<tr><td class="mono">${esc(r[0])}</td><td class="mono">${r[1]}</td><td class="mono">${r[2]}</td></tr>`).join('')}</table>`;
+  $('#rare').innerHTML = tbl(e.rare_terms); $('#common').innerHTML = tbl(e.common_terms);
+  const sel=$('#vecSel'), cur=sel.value;
+  sel.innerHTML = ix.chunks.map(c=>`<option value="${c.id}" ${String(c.id)===cur?'selected':''}>#${c.id} · ${esc(c.doc)} · ${esc(c.text.slice(0,40))}…</option>`).join('');
+  renderVector(); drawHeat();
+}
+function renderVector(){
+  const ix=S.state.index; if (!ix) return; const id=+$('#vecSel').value||0; const v=ix.vectors_meta[id], c=ix.chunks[id];
+  $('#vecInfo').innerHTML = `<div class="terms"><span class="term">nnz <b>${v.nnz}</b></span><span class="term">‖v‖ <b>${v.norm}</b></span><span class="term">dims <b>${fmt(ix.embed_stats.dims)}</b></span><span class="term">cluster <b>${ix.points[id]?.cluster}</b></span></div>
+    <div class="hint" style="margin-top:6px">${esc(c.text.slice(0,220))}${c.text.length>220?'…':''}</div>`;
+  drawBars($('#vecBars'), v.top.map(t=>t[0]), v.top.map(t=>t[1]), c.color, {rot:true, fmtY:x=>x.toFixed(2)});
+}
+function drawHeat(){
+  const ix=S.state.index, cv=$('#heat'); const [c,w,h]=canvasCtx(cv); if (!ix) return;
+  const freq={}; ix.vectors_meta.forEach(v=>v.top.forEach(([t])=>freq[t]=(freq[t]||0)+1));
+  const cols=Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,40).map(x=>x[0]);
+  const rows=ix.vectors_meta.slice(0,60); const L=60, T=8, B=62;
+  const cw=(w-L-6)/cols.length, rh=Math.min(18,(h-T-B)/rows.length);
+  let mx=0; rows.forEach(v=>v.top.forEach(t=>mx=Math.max(mx,t[1])));
+  rows.forEach((v,i)=>{ const m=Object.fromEntries(v.top); c.fillStyle='#8ea0bd'; c.fillText('#'+v.id, 4, T+i*rh+rh*.75);
+    c.fillStyle=ix.chunks[v.id].color; c.fillRect(L-10,T+i*rh+1,5,rh-2);
+    cols.forEach((t,j)=>{ c.fillStyle = heatColor((m[t]||0)/mx); c.fillRect(L+j*cw, T+i*rh, cw-1, rh-1); }); });
+  c.fillStyle='#8ea0bd'; cols.forEach((t,j)=>{ c.save(); c.translate(L+j*cw+cw/2, T+rows.length*rh+6); c.rotate(-Math.PI/3); c.textAlign='right'; c.fillText(t.slice(0,12),0,0); c.restore(); });
+}
+
+// ---- vector space
+function drawScatter(){
+  const ix=S.state.index, cv=$('#scatter'); const [c,w,h]=canvasCtx(cv);
+  const pts = ix ? ix.points : S.live.points;
+  if (!pts.length){ c.fillStyle='#5f7192'; c.fillText('Run indexing to map the vector space', w/2-90, h/2); return; }
+  const q = S.lastQuery && S.lastQuery.proj && S.lastQuery.version===S.state.index?.built_at ? S.lastQuery : null;
+  const xs=pts.map(p=>p.x).concat(q?[q.proj[0]]:[]), ys=pts.map(p=>p.y).concat(q?[q.proj[1]]:[]);
+  const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys), pad=26;
+  const X=x=>pad+(x-x0)/((x1-x0)||1)*(w-2*pad), Y=y=>h-pad-(y-y0)/((y1-y0)||1)*(h-2*pad);
+  c.strokeStyle='#1a2540'; for(let i=0;i<=8;i++){ c.beginPath(); c.moveTo(pad+i*(w-2*pad)/8,pad); c.lineTo(pad+i*(w-2*pad)/8,h-pad); c.stroke(); c.beginPath(); c.moveTo(pad,pad+i*(h-2*pad)/8); c.lineTo(w-pad,pad+i*(h-2*pad)/8); c.stroke(); }
+  if (q){ q.retrieved.forEach(r=>{ const p=pts[r.chunk_id]; if(!p) return; c.strokeStyle='rgba(34,211,238,.6)'; c.lineWidth=1+3*r.score; c.beginPath(); c.moveTo(X(q.proj[0]),Y(q.proj[1])); c.lineTo(X(p.x),Y(p.y)); c.stroke(); }); c.lineWidth=1; }
+  const top = new Set(q ? q.retrieved.map(r=>r.chunk_id) : []);
+  pts.forEach(p=>{ c.beginPath(); c.arc(X(p.x),Y(p.y), top.has(p.id)?7:5, 0, 7); c.fillStyle = S.colorBy==='doc' ? p.color : CLUSTER_COLORS[p.cluster%16]; c.globalAlpha=.85; c.fill(); c.globalAlpha=1;
+    if (top.has(p.id)){ c.strokeStyle='#fff'; c.lineWidth=2; c.stroke(); c.lineWidth=1; } });
+  if (q){ const qx=X(q.proj[0]), qy=Y(q.proj[1]); star(c,qx,qy,10,'#fbbf24'); c.fillStyle='#fde68a'; c.fillText('query', qx+12, qy-8); }
+  cv._pts = pts.map(p=>({...p, sx:X(p.x), sy:Y(p.y)}));
+  const v = ix?.index_stats.pca_explained; $('#pcaVar').textContent = v ? `PC1 ${(v[0]*100).toFixed(1)}% + PC2 ${(v[1]*100).toFixed(1)}% variance shown` : '';
+}
+function star(c,x,y,r,col){ c.beginPath(); for(let i=0;i<10;i++){ const a=Math.PI/5*i-Math.PI/2, rr=i%2?r/2.3:r; c.lineTo(x+rr*Math.cos(a), y+rr*Math.sin(a)); } c.closePath(); c.fillStyle=col; c.fill(); c.strokeStyle='#0b1020'; c.stroke(); }
+$('#scatter').onmousemove = e => {
+  const cv=e.target, r=cv.getBoundingClientRect(), mx=e.clientX-r.left, my=e.clientY-r.top; const ix=S.state.index;
+  const p=(cv._pts||[]).find(p=>Math.hypot(p.sx-mx,p.sy-my)<8); const tip=$('#tip');
+  if (!p||!ix){ tip.style.display='none'; return; }
+  const ch=ix.chunks[p.id]; tip.innerHTML=`<b>#${p.id}</b> · ${esc(ch.doc)} · cluster ${p.cluster}<br><span style="color:#8ea0bd">${esc(ch.text.slice(0,240))}…</span>`;
+  tip.style.display='block'; tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY+14)+'px';
+};
+$('#scatter').onmouseleave = () => $('#tip').style.display='none';
+function drawSim(){
+  const ix=S.state.index, cv=$('#simmap'); const [c,w,h]=canvasCtx(cv); if (!ix||!ix.similarity) return;
+  const M=ix.similarity, n=M.length, L=28, sz=Math.min((w-L-4)/n,(h-L-4)/n);
+  for(let i=0;i<n;i++) for(let j=0;j<n;j++){ c.fillStyle=heatColor(M[i][j]); c.fillRect(L+j*sz, L+i*sz, sz-.5, sz-.5); }
+  for(let i=0;i<n;i++){ c.fillStyle=ix.chunks[i].color; c.fillRect(L-8, L+i*sz, 5, sz-.5); c.fillRect(L+i*sz, L-8, sz-.5, 5); }
+  $('#simMeta').textContent = `${n}×${n}${n<ix.chunks.length?' (first '+n+')':''} · bright = similar`;
+  cv.onmousemove = e => { const r=cv.getBoundingClientRect(); const j=Math.floor((e.clientX-r.left-L)/sz), i=Math.floor((e.clientY-r.top-L)/sz); const tip=$('#tip');
+    if (i<0||j<0||i>=n||j>=n){ tip.style.display='none'; return; }
+    tip.innerHTML=`cos(#${i}, #${j}) = <b>${M[i][j].toFixed(3)}</b><br><span style="color:#8ea0bd">${esc(ix.chunks[i].doc)} ↔ ${esc(ix.chunks[j].doc)}</span>`; tip.style.display='block'; tip.style.left=(e.clientX+14)+'px'; tip.style.top=(e.clientY+14)+'px'; };
+  cv.onmouseleave = () => $('#tip').style.display='none';
+}
+
+// ---- DB tab
+function renderDB(){
+  const ix=S.state.index;
+  if (!ix){ ['#memInfo','#idxInfo','#records'].forEach(s=>$(s).innerHTML='<div class="empty">—</div>'); drawBars($('#mem'),[],[]); drawBars($('#ivf'),[],[]); return; }
+  const s=ix.store_stats;
+  drawBars($('#mem'), ['dense float32','sparse CSR','raw text'], [s.dense_bytes, s.sparse_bytes, s.text_bytes], ['#f87171','#34d399','#60a5fa'], {fmtY:bytes});
+  $('#memInfo').innerHTML = `CSR storage is <b>${s.compression.toFixed(1)}×</b> smaller than a dense float32 matrix. Neural embeddings are dense (e.g. 1024 dims × 4 bytes = 4 KB per chunk).`;
+  const x=ix.index_stats;
+  drawBars($('#ivf'), x.cluster_sizes.map((_,i)=>'C'+i), x.cluster_sizes, x.cluster_sizes.map((_,i)=>CLUSTER_COLORS[i%16]));
+  $('#ivfMeta').textContent = `nlist ${x.nlist} · nprobe ${S.state.config.nprobe}`;
+  $('#idxInfo').innerHTML = `<table><tr><td>Index type</td><td style="font-size:11.5px">${esc(x.type)}</td></tr>
+    <tr><td>Inverted index</td><td class="mono">${fmt(x.inverted_terms)} terms · ${ms(x.ms_inverted)}</td></tr>
+    <tr><td>Avg postings / term</td><td class="mono">${x.avg_postings.toFixed(2)}</td></tr>
+    <tr><td>IVF k-means</td><td class="mono">${x.nlist} lists · ${ms(x.ms_ivf)}</td></tr>
+    <tr><td>PCA map</td><td class="mono">${ms(x.ms_pca)}</td></tr></table>
+    <div class="hint" style="margin-top:6px">Cluster themes: ${x.cluster_labels.map((l,i)=>`<span class="tag" style="border-color:${CLUSTER_COLORS[i%16]}">C${i}: ${esc(l.join(', '))}</span>`).join('')}</div>`;
+  $('#recCount').textContent = `${ix.store.length} records`;
+  $('#records').innerHTML = `<table><tr><th>id</th><th>doc</th><th>dims</th><th>nnz</th><th>‖v‖</th><th>cluster</th><th>bytes</th><th>metadata</th></tr>${ix.store.slice(0,500).map(r=>
+    `<tr><td class="mono">${r.id}</td><td>${esc(r.doc)}</td><td class="mono">${fmt(r.dims)}</td><td class="mono">${r.nnz}</td><td class="mono">${ix.vectors_meta[r.chunk_id].norm}</td><td><span class="pill" style="color:${CLUSTER_COLORS[ix.points[r.chunk_id].cluster%16]}">C${ix.points[r.chunk_id].cluster}</span></td><td class="mono">${bytes(r.bytes_sparse)}</td><td class="mono" style="font-size:11px;color:var(--dim)">${esc(JSON.stringify(r.metadata))}</td></tr>`).join('')}</table>`;
+}
+async function lookupTerm(){
+  const t=$('#termIn').value.trim(); if(!t) return;
+  try { const r=await api('/api/postings?term='+encodeURIComponent(t));
+    $('#postings').innerHTML = !r.found ? `<div class="callout warn">“${esc(r.term)}” is not in the vocabulary (out-of-vocabulary). A keyword embedder can't match it.${r.suggest.length?`<br>Similar terms: ${r.suggest.map(s=>`<span class="term">${esc(s)}</span>`).join(' ')}`:''}</div>`
+      : `<div class="terms" style="margin-bottom:8px"><span class="term">df <b>${r.df}</b></span><span class="term">idf <b>${r.idf}</b></span></div>
+         <table><tr><th>chunk</th><th>doc</th><th>tf-idf weight</th><th></th></tr>${r.postings.map(p=>`<tr><td class="mono">#${p.chunk_id}</td><td>${esc(p.doc)}</td><td class="mono">${p.weight}</td><td style="width:40%"><div class="wbar" style="width:${p.weight*100}%;background:${p.color}"></div></td></tr>`).join('')}</table>`;
+  } catch(e){ $('#postings').innerHTML = `<div class="callout warn">${esc(e.message)}</div>`; }
+}
+
+// ============================================================================
+// Query lab
+// ============================================================================
+function renderSamples(){
+  const p=S.presets[S.state.preset]; const qs = p ? p.questions : [];
+  $('#samples').innerHTML = qs.map(q=>`<button>${esc(q)}</button>`).join('') + (qs.length?'':`<span class="hint">Tip: ask something your documents do not cover, and check whether the answer says “I don't have that information”.</span>`);
+  $$('#samples button').forEach(b=>b.onclick=()=>{ $('#q').value=b.textContent; ask(); });
+}
+function setQStage(name, status, msv, metric){
+  const el=$(`#stagesB .stage[data-s="${name}"]`); if(!el) return; el.className='stage '+status;
+  if (msv!=null) el.querySelector('.ms').textContent = ms(msv); if (metric) el.querySelector('.m').textContent = metric;
+  el.querySelector('.bar i').style.width = status==='running' ? '50%' : '100%';
+}
+async function ask(){
+  const q=$('#q').value.trim(); if(!q) return;
+  if (!S.state.index) return toast('Build the index first (▶ Run live indexing).');
+  $$('#stagesB .stage').forEach(s=>{ s.className='stage'; s.querySelector('.ms').textContent=''; });
+  setQStage('q','done',null,`“${q.slice(0,28)}${q.length>28?'…':''}”`);
+  setQStage('embed_query','running'); setQStage('search','running');
+  let r;
+  const t0 = performance.now();
+  try { r = await post('/api/query', {q, top_k:+$('#top_k').value}); }
+  catch(e){ toast('<span class="warn">'+esc(e.message)+'</span>'); return; }
+  r.rtt = performance.now()-t0; r.version = S.state.index.built_at; r.answer=''; r.gen=null;
+  S.lastQuery = r;
+  setQStage('embed_query','done', r.timings.embed_query, `${r.q_nnz} non-zero terms`);
+  setQStage('search','done', r.timings.search_flat, `top-${r.top_k} · best ${r.retrieved[0]?.score.toFixed(3)}`);
+  setQStage('augment','done', r.timings.augment, `~${fmt(r.prompt_tokens_est)} prompt tokens`);
+  setQStage('generate','running', null, 'streaming…');
+  renderQuery(r);
+  generate(r);
+}
+function generate(r){
+  const es = new EventSource(`/api/generate?qid=${r.qid}&provider=${$('#genMode').value}`);
+  const t0=performance.now();
+  es.onmessage = ev => {
+    const e=JSON.parse(ev.data);
+    if (e.type==='meta'){ r.engine=e.engine; r.engineNote=e.note||''; r.model=e.model; updateAnswer(r); }
+    if (e.type==='token'){ r.answer += e.text; updateAnswer(r); }
+    if (e.type==='done'){ es.close(); r.gen=e; r.engine=e.engine; setQStage('generate','done', e.total_ms, `${e.engine==='extractive'?'extractive':e.engine==='guard'?'guarded · no model call':esc(e.model||'')} · ${e.output_tokens} out tok`);
+      updateAnswer(r); renderGenStats(r);
+      post('/api/query_log', {q:r.q, embed:r.timings.embed_query, search:r.timings.search_flat, augment:r.timings.augment, gen:e.total_ms, ttft:e.ttft_ms, best:r.retrieved[0]?.score, engine:e.engine}).then(async()=>{ S.state.query_log = (await api('/api/state')).query_log; drawLatency(); }); }
+    if (e.type==='error'){ es.close(); r.answer += `\n[error: ${e.message}]`; updateAnswer(r); setQStage('generate','done',null,'error'); }
+  };
+  es.onerror = () => es.close();
+}
+function highlight(text, words){
+  if (!words.length) return esc(text);
+  const re = new RegExp('\\b(' + words.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|') + ')\\w*', 'gi');
+  return esc(text).replace(re, m=>`<span class="mk">${m}</span>`);
+}
+function renderQuery(r){
+  const th=r.threshold, best=r.retrieved[0]?.score||0;
+  const diag = best < th
+    ? `<div class="callout bad"><b>Likely retrieval failure.</b> The best score (${best.toFixed(3)}) is below your threshold (${th.toFixed(2)}). The answer probably isn't in the corpus, or the wording doesn't match it${r.oov.length?` (unknown words: ${r.oov.map(esc).join(', ')})`:''}. A grounded model should reply “I don't have that information”.</div>`
+    : `<div class="callout ok">Retrieval looks healthy: the best chunk scores ${best.toFixed(3)} (threshold ${th.toFixed(2)}). If the answer is still wrong, suspect the <b>generation</b> step and check the augmented prompt.</div>`;
+  const ivf=r.ivf;
+  $('#qOut').innerHTML = `
+  <div class="grid3">
+    <div class="panel"><h4>① Embed query <span class="r">${ms(r.timings.embed_query)}</span></h4>
+      <div class="terms">${r.q_terms.slice(0,18).map(t=>`<span class="term">${esc(t[0])} <small>${t[1].toFixed(3)}</small></span>`).join('') || '<span class="warn">Zero vector: no query word is in the vocabulary.</span>'}</div>
+      ${r.oov.length?`<div class="callout warn">Out-of-vocabulary (ignored by TF-IDF): ${r.oov.map(w=>`<span class="term">${esc(w)}</span>`).join(' ')}</div>`:''}
+      <div class="hint" style="margin-top:8px">${r.q_nnz} non-zero of ${fmt(S.state.index.embed_stats.dims)} dims · same vectorizer as the corpus</div></div>
+    <div class="panel"><h4>② Search: flat vs IVF</h4>
+      <table><tr><th></th><th>Flat (exact)</th><th>IVF (ANN)</th></tr>
+      <tr><td>vectors scanned</td><td class="mono">${ivf.total}</td><td class="mono">${ivf.candidates} <span class="hint">(${(ivf.candidates/ivf.total*100).toFixed(0)}%)</span></td></tr>
+      <tr><td>search time</td><td class="mono">${ms(r.timings.search_flat)}</td><td class="mono">${ms(r.timings.search_ivf)}</td></tr>
+      <tr><td>clusters probed</td><td class="mono">all</td><td class="mono">${ivf.probe.map(p=>'C'+p).join(', ')}</td></tr>
+      <tr><td>recall vs flat</td><td class="mono">1.00</td><td class="mono" style="color:${ivf.recall_vs_flat<1?'var(--amber)':'var(--green)'}">${ivf.recall_vs_flat.toFixed(2)}</td></tr></table>
+      <div class="hint" style="margin-top:6px">IVF trades a little recall for scanning fewer vectors. That matters at millions of chunks, much less at hundreds.</div></div>
+    <div class="panel"><h4>Query latency <span class="r">round-trip ${ms(r.rtt)}</span></h4><div class="wf" id="qwf"></div><div id="genStats" class="hint" style="margin-top:8px"></div></div>
+  </div>
+  <div class="panel" style="margin-top:14px"><h4>Similarity score of every chunk <span class="r">top-${r.top_k} highlighted · dashed line = threshold · max ${best.toFixed(3)} · mean ${r.score_stats.mean.toFixed(3)} · ${r.score_stats.nonzero}/${r.all_scores.length} non-zero</span></h4>
+    <canvas id="scoreDist" height="150"></canvas>${diag}</div>
+  <div class="grid2" style="margin-top:14px">
+    <div class="panel"><h4>③ Retrieved top-${r.top_k} chunks <span class="r">cosine similarity</span></h4>
+      ${r.retrieved.map(x=>`<div class="res" id="src${x.rank}" style="border-left-color:${x.color}">
+        <div class="h"><span class="pill">Source ${x.rank}</span><b>#${x.chunk_id}</b><span style="color:var(--muted)">${esc(x.doc)}</span>${x.above_threshold?'':'<span class="warn">below threshold</span>'}<span class="sc" style="color:${x.color}">${x.score.toFixed(4)}</span></div>
+        <div class="sb"><i style="width:${Math.max(1,x.score*100)}%;background:${x.color}"></i></div>
+        <div style="font-size:12.5px">${highlight(x.text, x.matched)}</div>
+        ${x.matched.length?`<div class="hint" style="margin-top:4px">matched: ${x.matched.map(esc).join(', ')}</div>`:''}</div>`).join('')}</div>
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="panel"><h4>⑤ Generated answer <span class="r" id="engine"></span></h4><div class="answer" id="answer"><span class="hint">…</span></div><div id="engineNote"></div><div id="grounding"></div></div>
+      ${augPanel(r)}
+    </div>
+  </div>
+  <div class="panel" style="margin-top:14px"><h4>Query history <span class="r">latency per stage across recent questions</span></h4><canvas id="lat" height="160"></canvas></div>`;
+  drawScoreDist(r); drawQWaterfall(r); updateAnswer(r); if (r.gen) renderGenStats(r); drawLatency();
+}
+function drawScoreDist(r){
+  const top=new Set(r.retrieved.map(x=>x.chunk_id)); const sc=r.all_scores.slice(0,120);
+  drawBars($('#scoreDist'), sc.map(s=>'#'+s.id), sc.map(s=>s.score), sc.map(s=>top.has(s.id)?s.color:'#2c3d60'), {line:r.threshold, lineLabel:'threshold '+r.threshold.toFixed(2), fmtY:x=>x.toFixed(2)});
+}
+function drawQWaterfall(r){
+  const g=r.gen?.total_ms; const items=[['embed query',r.timings.embed_query,'#34d399'],['search (flat)',r.timings.search_flat,'#22d3ee'],['search (IVF)',r.timings.search_ivf,'#60a5fa'],['augment',r.timings.augment,'#a78bfa'],['generate',g,'#f472b6']];
+  const tot=items.reduce((a,x)=>a+(x[1]||0),0)||1;
+  $('#qwf').innerHTML = items.map(([k,v,c])=>`<div class="r"><span>${k}</span><div class="t"><i style="width:${Math.max(.5,(v||0)/tot*100)}%;background:${c}"></i></div><span class="v">${v==null?'…':ms(v)}</span></div>`).join('');
+}
+function updateAnswer(r){
+  const a=$('#answer'); if(!a) return;
+  const html = esc(r.answer).replace(/\[Source (\d+)\]/g, (m,n)=>`<span class="cite" data-src="${n}">[Source ${n}]</span>`);
+  a.innerHTML = html || '<span class="hint">…</span>';
+  $$('#answer .cite').forEach(c=>{ c.onmouseenter=()=>$('#src'+c.dataset.src)?.classList.add('hl'); c.onmouseleave=()=>$('#src'+c.dataset.src)?.classList.remove('hl'); c.onclick=()=>$('#src'+c.dataset.src)?.scrollIntoView({behavior:'smooth',block:'center'}); });
+  $('#engine').textContent = r.engine==='claude' ? `Claude · ${r.model}` : r.engine==='ollama' ? `local · ${r.model}` : r.engine==='guard' ? 'no-context guard · model not called' : r.engine==='extractive' ? 'offline extractive generator' : '';
+  $('#engineNote').innerHTML = r.engineNote ? `<div class="callout warn">${esc(r.engineNote)}</div>` :
+    r.engine==='extractive' ? `<div class="callout info">The offline generator copies the best-matching sentences from the sources; it does not write new text. Set up Claude or a local model in the <a href="#" onclick="openGenTab();return false">Augment &amp; Generate</a> tab for real generation.</div>` : '';
+}
+function renderGenStats(r){
+  const g=r.gen; drawQWaterfall(r);
+  if ($('#genStats')) $('#genStats').innerHTML = `time to first token <b>${ms(g.ttft_ms)}</b> · generation <b>${ms(g.total_ms)}</b> · ${fmt(g.input_tokens)} in / ${fmt(g.output_tokens)} out tok${g.tokens_estimated?' (est.)':''} · <b>${g.tok_per_s.toFixed(0)}</b> tok/s${g.cost_usd?` · $${g.cost_usd.toFixed(5)}`:''}${g.stop_reason?` · stop: ${g.stop_reason}`:''}${g.load_ms?` · model load ${ms(g.load_ms)}`:''}`;
+  if ($('#grounding')) $('#grounding').innerHTML = groundingHtml(g.analysis, r.augment?.sources?.length||0);
+}
+function drawLatency(){
+  const cv=$('#lat'); if(!cv) return; const L=S.state.query_log||[]; const [c,w,h]=canvasCtx(cv);
+  if (!L.length){ c.fillStyle='#5f7192'; c.fillText('Ask a few questions to build a latency history', 20, h/2); return; }
+  const keys=[['embed','#34d399'],['search','#22d3ee'],['augment','#a78bfa'],['gen','#f472b6']];
+  const tot=L.map(x=>keys.reduce((a,[k])=>a+(x[k]||0),0)); const mx=Math.max(...tot,1); const pad={l:50,b:20,t:8};
+  const bw=(w-pad.l-10)/L.length;
+  c.fillStyle='#5f7192'; c.fillText(ms(mx), 2, pad.t+8); c.fillText('0', 2, h-pad.b);
+  L.forEach((x,i)=>{ let y=h-pad.b; keys.forEach(([k,col])=>{ const bh=(h-pad.t-pad.b)*(x[k]||0)/mx; c.fillStyle=col; c.fillRect(pad.l+i*bw+2, y-bh, Math.max(2,bw-4), bh); y-=bh; }); });
+  c.fillStyle='#8ea0bd'; keys.forEach(([k,col],i)=>{ c.fillStyle=col; c.fillRect(w-300+i*72, 4, 10, 10); c.fillStyle='#8ea0bd'; c.fillText(k, w-286+i*72, 13); });
+}
+
+// ============================================================================
+// Augmentation + generation
+// ============================================================================
+const TOKC = {instructions:'#a78bfa', context:'#22d3ee', question:'#fbbf24'};
+function tokBar(t){
+  return `<div class="tokbar">${['instructions','context','question'].map(k=>`<i style="width:${(t[k]/Math.max(1,t.total)*100).toFixed(1)}%;background:${TOKC[k]}" title="${k}: ~${t[k]} tokens"></i>`).join('')}</div>
+  <div class="legend">${['instructions','context','question'].map(k=>`<span><b style="background:${TOKC[k]}"></b>${k} ~${fmt(t[k])}</span>`).join('')}<span>total ~${fmt(t.total)} tokens</span></div>`;
+}
+function augPanel(r){
+  const a=r.augment; if(!a) return '';
+  const tl = S.gen?.templates?.[a.template]?.label || a.template;
+  return `<div class="panel"><h4>④ Augment <span class="r">${ms(a.ms)} · ${esc(tl)} · ${a.sources.length} source${a.sources.length===1?'':'s'} kept, ${a.dropped.length} dropped</span></h4>
+    ${tokBar(a.tokens)}
+    <ol class="steps">${a.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
+    <div style="margin-top:8px">${a.sources.map(x=>`<div class="srcrow" style="border-left-color:${x.color}"><span class="pill">${esc(x.label)}</span>#${x.chunk_id} · ${esc(x.doc)}<span class="x">${x.score.toFixed(3)} · ~${x.tokens} tok${x.trimmed?` · −${x.trimmed} overlap words`:''}${x.truncated?' · truncated':''}</span></div>`).join('')}
+      ${a.dropped.map(x=>`<div class="srcrow drop" style="border-left-color:${x.color}">✕ #${x.chunk_id} · ${esc(x.doc)}<span class="x">${esc(x.reason)}</span></div>`).join('')}</div>
+    <details style="margin-top:8px" open><summary class="hint" style="cursor:pointer">Final prompt sent to the model (${fmt(r.prompt.length)} chars)</summary>
+    <div class="prompt" style="margin-top:6px">${esc(r.prompt).replace(/(\[Source \d+\][^:\n]*:[^\n]*)/g,'<span class="ctx">$1</span>')}</div></details></div>`;
+}
+function groundingHtml(an, nsrc){
+  if (!an) return '';
+  const pct = x => (x*100).toFixed(0)+'%';
+  const col = an.abstained ? 'var(--amber)' : an.support_rate>=.8 ? 'var(--green)' : an.support_rate>=.5 ? 'var(--amber)' : 'var(--red)';
+  return `<div style="margin-top:12px"><h5 style="margin:0 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px">Grounding check</h5>
+   <div class="gauge">
+    <div><b style="color:${col}">${an.abstained?'abstained':pct(an.support_rate)}</b><span>${an.abstained?'said it lacks the info':'sentences supported by sources'}</span></div>
+    <div><b>${an.citations}</b><span>citations</span></div>
+    <div><b>${an.cited_sources.length}/${nsrc}</b><span>sources cited</span></div>
+    <div><b style="color:${an.invalid_citations.length?'var(--red)':'var(--green)'}">${an.invalid_citations.length}</b><span>invalid citations</span></div>
+   </div>
+   ${an.sentences.map(x=>`<div class="sent" style="border-left-color:${x.ok?'var(--green)':'var(--red)'}">${esc(x.text)} <span class="hint">· ${pct(x.support)} of its words found in sources${x.best_source?` (closest: Source ${x.best_source})`:''}</span></div>`).join('')}
+   ${an.invalid_citations.length?`<div class="callout bad">Cites source(s) ${an.invalid_citations.join(', ')}, which were not in the prompt: a hallucinated citation.</div>`:''}
+   <div class="hint" style="margin-top:4px">Method: ${esc(an.method)}.</div></div>`;
+}
+function openGenTab(){ $('#tabs button[data-t="gen"]').click(); }
+
+async function loadGen(){
+  [S.gen, S.prov] = await Promise.all([api('/api/gen/settings'), api('/api/gen/providers')]);
+  renderHeader(); renderGen();
+}
+async function saveGen(patch, rerun){
+  S.gen = await post('/api/gen/settings', patch);
+  if (patch.provider || patch.api_key!==undefined || patch.ollama_model) S.prov = await api('/api/gen/providers');
+  renderHeader(); renderGen();
+  if (rerun && S.lastQuery && $('#q').value.trim()) toast('Saved. Ask again in the Query lab to see the effect.');
+}
+function renderGen(){
+  const g=S.gen, pv=S.prov; if(!g||!pv||!$('#gTemplate')) return;
+  $('#genMode').value = g.provider;
+  const tsel=$('#gTemplate');
+  if (!tsel.options.length) tsel.innerHTML = Object.entries(g.templates).map(([k,v])=>`<option value="${k}">${esc(v.label)}</option>`).join('');
+  tsel.value=g.template;
+  if (document.activeElement!==$('#gTemplateText')) $('#gTemplateText').value = g.template==='custom' ? (g.custom_template||g.templates.grounded.text) : g.templates[g.template].text;
+  $('#gOrder').value=g.context_order; $('#gBudget').value=g.max_context_tokens; $('#gBudgetV').textContent = g.max_context_tokens ? g.max_context_tokens+' tok' : 'no limit';
+  $('#gFilter').checked=g.filter_threshold; $('#gGuard').checked=g.no_context_guard; $('#gDedupe').checked=g.dedupe; $('#gNames').checked=g.show_doc_names;
+  $('#gMax').value=g.max_tokens; $('#gMaxV').textContent=g.max_tokens; $('#gEffort').value=g.effort;
+  $('#gEffortBox').style.display = (g.provider==='claude' || (g.provider==='auto' && pv.auto_resolves_to==='claude')) ? '' : 'none';
+  const om=pv.ollama.models;
+  const cards=[
+    ['auto','⚙️ Auto', `Uses the first that works: Claude → local model → offline. Now: <b>${pv.auto_resolves_to}</b>`, true],
+    ['claude','✳️ Claude', pv.claude.available ? `Ready · ${esc(pv.claude.source)}` : 'Needs an API key', pv.claude.available],
+    ['ollama','🖥️ Local model', !pv.ollama.installed ? 'Ollama not installed' : !pv.ollama.running ? 'Ollama installed, not running' : om.length ? `${om.length} model${om.length>1?'s':''} installed` : 'Ollama running · no model yet', om.length>0],
+    ['extractive','📄 Offline extractive', 'Always available · copies sentences, no LLM', true]];
+  $('#gProv').innerHTML = cards.map(([k,t,d,ok])=>`<div class="card${g.provider===k?' on':''}" data-p="${k}"><h6>${t}<span class="dot ${ok?'on':'warn'}" style="margin-left:auto"></span></h6><p>${d}</p></div>`).join('');
+  $('#gProv').style.gridTemplateColumns='repeat(2,1fr)';
+  $$('#gProv .card').forEach(c=>c.onclick=()=>saveGen({provider:c.dataset.p}));
+  $('#gResolved').textContent = g.provider==='auto' ? `auto → ${pv.auto_resolves_to}` : g.provider;
+  // provider-specific config
+  const claudeCfg = `<div class="panel" style="background:#0c1427"><h5 style="margin:0 0 6px">Claude</h5>
+     <label class="f">Model</label><select id="gClaudeModel">${Object.entries(g.claude_models).map(([k,v])=>`<option value="${k}">${esc(v.label)} · $${v.price[0]}/$${v.price[1]} per M tok</option>`).join('')}</select>
+     <label class="f">API key <span class="hint">(kept in this server's memory only, never saved to disk or sent back to the page)</span></label>
+     <div style="display:flex;gap:6px"><input type="password" id="gKey" placeholder="${g.has_key?'•••••••• key set':'sk-ant-…'}" autocomplete="off"><button class="btn sm" id="gKeySave">Save</button><button class="btn sm" id="gKeyTest">Test</button>${g.has_key||pv.claude.env_file?'<button class="btn sm" id="gKeyClear">Forget</button>':''}</div>
+     <label class="check" style="margin-top:6px"><input type="checkbox" id="gKeyRemember" checked> Remember on this laptop (saved in the project's <code>.env</code> file)</label>
+     <div id="gKeyMsg"></div>
+     <div class="hint" style="margin-top:4px">${pv.claude.available?`Using: ${esc(pv.claude.source)}.`:'Get a key at console.anthropic.com → API Keys. Or put <code>ANTHROPIC_API_KEY=…</code> in the <code>.env</code> file, or run <code>ant auth login</code>.'}</div></div>`;
+  const ollamaCfg = `<div class="panel" style="background:#0c1427;margin-top:10px"><h5 style="margin:0 0 6px">Local model (Ollama) <span class="hint">· runs on this Mac, free, private</span></h5>
+     ${om.length?`<label class="f">Model</label><select id="gOllamaModel">${om.map(m=>`<option value="${esc(m.name)}">${esc(m.name)} ${m.params?'· '+esc(m.params):''} · ${(m.size/1e9).toFixed(1)} GB</option>`).join('')}</select>`:''}
+     ${pv.ollama.running?`<label class="f">Download a small model</label><div style="display:flex;gap:6px"><select id="gPullName">${g.suggested_ollama.map(m=>`<option value="${m.name}">${m.name} · ${m.size} · ${m.note}</option>`).join('')}</select><button class="btn sm" id="gPull">Download</button></div><div id="gPullProg"></div>`
+       : `<div class="hint">${pv.ollama.installed?'Open the Ollama app to start it, then reload this page.':'Install Ollama from ollama.com to run models locally.'}</div>`}</div>`;
+  $('#gProvCfg').innerHTML = claudeCfg + ollamaCfg;
+  $('#gClaudeModel').value=g.claude_model; $('#gClaudeModel').onchange=e=>saveGen({claude_model:e.target.value});
+  $('#gKeySave').onclick=async()=>{ const k=$('#gKey').value.trim(); if(!k) return; const rem=$('#gKeyRemember').checked;
+    await saveGen({api_key:k, remember:rem}); toast(rem?'API key saved on this laptop (.env).':'API key saved for this session only.'); $('#gKeyTest').click(); };
+  $('#gKeyTest').onclick=async()=>{ $('#gKeyMsg').innerHTML='<div class="hint">Checking the key…</div>'; const r=await post('/api/gen/test_key');
+    $('#gKeyMsg').innerHTML = r.ok ? `<div class="callout ok">Key works. ${r.models.length} models available.</div>` : `<div class="callout bad">${esc(r.message)}</div>`; };
+  if ($('#gKeyClear')) $('#gKeyClear').onclick=()=>{ saveGen({api_key:''}); toast('API key removed.'); };
+  if ($('#gOllamaModel')) { $('#gOllamaModel').value = g.ollama_model || om[0].name; $('#gOllamaModel').onchange=e=>saveGen({ollama_model:e.target.value}); }
+  if ($('#gPull')) $('#gPull').onclick=pullModel;
+}
+async function pullModel(){
+  const name=$('#gPullName').value; const btn=$('#gPull'); btn.disabled=true;
+  const res = await fetch('/api/gen/ollama/pull',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:name})});
+  const rd=res.body.getReader(), dec=new TextDecoder(); let buf='';
+  for(;;){ const {value,done}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true});
+    let i; while((i=buf.indexOf('\n\n'))>=0){ const line=buf.slice(0,i); buf=buf.slice(i+2); if(!line.startsWith('data: ')) continue;
+      const e=JSON.parse(line.slice(6)); const box=$('#gPullProg'); if(!box) continue;
+      if(e.type==='progress'){ const p=e.total?e.completed/e.total:0; box.innerHTML=`<div class="hint">${esc(e.status||'')} ${e.total?`${(e.completed/1e6).toFixed(0)} / ${(e.total/1e6).toFixed(0)} MB`:''}</div><div class="pbar"><i style="width:${(p*100).toFixed(1)}%"></i></div>`; }
+      if(e.type==='error'){ box.innerHTML=`<div class="callout bad">${esc(e.message)}</div>`; }
+      if(e.type==='done'){ toast(`Downloaded <b>${esc(e.model)}</b>. Local generation is ready.`); await saveGen({ollama_model:e.model, provider:'ollama'}); }
+    } }
+  if (btn) btn.disabled=false;
+}
+function bindGen(){
+  const t=$('#gTemplate');
+  t.onchange=()=>saveGen({template:t.value});
+  let tt; $('#gTemplateText').oninput=()=>{ clearTimeout(tt); tt=setTimeout(()=>saveGen({template:'custom', custom_template:$('#gTemplateText').value}),400); };
+  $('#gOrder').onchange=e=>saveGen({context_order:e.target.value});
+  $('#gBudget').oninput=e=>{ $('#gBudgetV').textContent=+e.target.value?e.target.value+' tok':'no limit'; };
+  $('#gBudget').onchange=e=>saveGen({max_context_tokens:+e.target.value});
+  $('#gFilter').onchange=e=>saveGen({filter_threshold:e.target.checked});
+  $('#gDedupe').onchange=e=>saveGen({dedupe:e.target.checked});
+  $('#gNames').onchange=e=>saveGen({show_doc_names:e.target.checked});
+  $('#gGuard').onchange=e=>saveGen({no_context_guard:e.target.checked});
+  $('#gMax').oninput=e=>$('#gMaxV').textContent=e.target.value;
+  $('#gMax').onchange=e=>saveGen({max_tokens:+e.target.value});
+  $('#gEffort').onchange=e=>saveGen({effort:e.target.value});
+  $('#genMode').onchange=e=>saveGen({provider:e.target.value});
+  $('#gAsk').onclick=()=>{ const q=$('#gq').value.trim(); if(!q) return; $('#q').value=q; $('#tabs button[data-t="query"]').click(); ask(); };
+  $('#gq').onkeydown=e=>{ if(e.key==='Enter') $('#gAsk').click(); };
+  $('#gCompare').onclick=compareProviders;
+}
+async function compareProviders(){
+  const q=$('#gq').value.trim() || $('#q').value.trim(); if(!q) return toast('Type a question first.');
+  if (!S.state.index) return toast('Build the index first.');
+  const r = await post('/api/query', {q, top_k:+$('#top_k').value});
+  const pv=S.prov; const list=['extractive'];
+  if (pv.ollama.models.length) list.unshift('ollama'); if (pv.claude.available) list.unshift('claude');
+  $('#gCmp').innerHTML = `<div class="hint" style="margin-bottom:8px">Same augmented prompt (~${fmt(r.augment.tokens.total)} tokens, ${r.augment.sources.length} sources) sent to ${list.length} provider${list.length>1?'s':''}.${list.length<3?' Set up Claude or a local model to compare more.':''}</div><div class="cmp">${list.map(p=>`<div class="panel" id="cmp-${p}"><h4>${p} <span class="r" id="cmpm-${p}"></span></h4><div class="answer" id="cmpa-${p}" style="font-size:13px"></div><div class="hint" id="cmps-${p}"></div><div id="cmpg-${p}"></div></div>`).join('')}</div>`;
+  list.forEach(p=>{ let txt=''; const es=new EventSource(`/api/generate?qid=${r.qid}&provider=${p}`);
+    es.onmessage=ev=>{ const e=JSON.parse(ev.data);
+      if(e.type==='meta'){ $('#cmpm-'+p).textContent=e.model||''; if(e.note) $('#cmps-'+p).innerHTML=`<span class="warn">${esc(e.note)}</span><br>`; }
+      if(e.type==='token'){ txt+=e.text; $('#cmpa-'+p).textContent=txt; }
+      if(e.type==='done'){ es.close(); $('#cmps-'+p).innerHTML += `TTFT ${ms(e.ttft_ms)} · total ${ms(e.total_ms)} · ${e.output_tokens} tok · ${e.tok_per_s.toFixed(0)} tok/s${e.cost_usd?` · $${e.cost_usd.toFixed(5)}`:''}`;
+        $('#cmpg-'+p).innerHTML = groundingHtml(e.analysis, r.augment.sources.length); }
+      if(e.type==='error'){ es.close(); $('#cmps-'+p).innerHTML+=`<span class="warn">${esc(e.message)}</span>`; } };
+    es.onerror=()=>es.close(); });
+}
+
+// ============================================================================
+// Document search
+// ============================================================================
+function clearSearch(){ $('#sq').value=''; $('#sout').innerHTML=''; $('#sClear').style.display='none';
+  $('#smeta').textContent='Searches every uploaded document as you type: ranked passages from the vector index plus exact word matches. Click a result to open it in the document.'; }
+async function search(){
+  const q = $('#sq').value.trim();
+  if (!q) return clearSearch();
+  if (!S.state.docs.length) { $('#sout').innerHTML='<div class="callout warn">No documents yet. Upload files or load a preset first.</div>'; return; }
+  const r = await api('/api/search?q='+encodeURIComponent(q)+'&limit=8');
+  if ($('#sq').value.trim() !== q) return;  // a newer search is on its way
+  $('#sClear').style.display='';
+  const words = r.words;
+  $('#smeta').innerHTML = `<b>${fmt(r.total_hits)}</b> exact match${r.total_hits===1?'':'es'} in <b>${r.keyword.length}</b> document${r.keyword.length===1?'':'s'} (${ms(r.keyword_ms)})` +
+    (r.indexed ? ` · <b>${r.semantic.length}</b> ranked passages from the index (${ms(r.semantic_ms)})` : ' · <span class="warn">run indexing to also get ranked passages</span>');
+  const sem = !r.indexed ? '<div class="empty">Index not built yet. Press “Run live indexing” to rank passages by similarity.</div>'
+    : r.semantic.length ? r.semantic.map(x=>`<div class="res" style="border-left-color:${x.color};cursor:pointer" data-doc="${x.doc_id}">
+        <div class="h"><span class="pill">#${x.rank}</span><b>${esc(x.doc)}</b><span style="color:var(--muted)">chunk #${x.chunk_id}</span><span class="sc" style="color:${x.color}">${x.score.toFixed(3)}</span></div>
+        <div class="sb"><i style="width:${Math.max(1,x.score*100)}%;background:${x.color}"></i></div>
+        <div style="font-size:12.5px">${highlight(x.text, x.matched.length?x.matched:words)}</div></div>`).join('')
+    : '<div class="empty">No passage shares a term with this search. Try other words, or the char n-gram embedder.</div>';
+  const kw = r.keyword.length ? r.keyword.map(d=>`<div class="hitdoc">
+      <div class="h"><b>${esc(d.doc)}</b><span class="pill">${d.hits} hit${d.hits===1?'':'s'}</span><span class="hint">${d.mode==='phrase'?'exact phrase':'matching words'}</span></div>
+      ${d.snippets.map(sn=>`<div class="snip" data-doc="${d.doc_id}" data-pos="${sn.pos}">${sn.prefix?'…':''}${highlight(sn.text, d.mode==='phrase'?[q]:words)}${sn.suffix?'…':''}</div>`).join('')}
+      ${d.hits>d.snippets.length?`<div class="hint">+ more matches. Click a snippet to see them all in the document.</div>`:''}</div>`).join('')
+    : '<div class="empty">No exact matches in the documents.</div>';
+  $('#sout').innerHTML = `<div class="sres"><div><h5>Best-matching passages · ranked by cosine similarity</h5>${sem}</div><div><h5>Exact matches in documents</h5>${kw}</div></div>`;
+  $$('#sout [data-doc]').forEach(el => el.onclick = () => openDoc(el.dataset.doc, el.classList.contains('snip') && r.keyword.find(k=>k.doc_id===el.dataset.doc)?.mode==='phrase' ? [q] : words, el.dataset.pos!=null ? +el.dataset.pos : null));
+}
+
+// ============================================================================
+// Evaluation
+// ============================================================================
+function renderEvalRows(){
+  const docs=S.state.docs.map(d=>d.name); const rows=S.state.eval_set;
+  $('#evalRows').innerHTML = `<table><tr><th>#</th><th>question</th><th>expected document</th><th></th></tr>${rows.map((r,i)=>`<tr>
+    <td class="mono">${i+1}</td><td><input type="text" data-i="${i}" data-f="q" value="${esc(r.q)}"></td>
+    <td><select data-i="${i}" data-f="doc">${docs.map(d=>`<option ${d===r.doc?'selected':''}>${esc(d)}</option>`).join('')}</select></td>
+    <td><button class="btn sm" data-rm="${i}">×</button></td></tr>`).join('')}</table>` + (rows.length?'':'<div class="empty">No questions yet. Load a preset (they include a labelled set) or add your own.</div>');
+  $$('#evalRows [data-f]').forEach(el=>el.onchange=()=>{ S.state.eval_set[+el.dataset.i][el.dataset.f]=el.value; });
+  $$('#evalRows [data-rm]').forEach(b=>b.onclick=()=>{ S.state.eval_set.splice(+b.dataset.rm,1); renderEvalRows(); });
+}
+async function runEval(){
+  try {
+    const r = await post('/api/eval', {items:S.state.eval_set});
+    const c=S.state.index.config;
+    S.evalHistory.push({label:`${c.embedder||'word'} · ${c.strategy} · ${c.max_words}/${c.overlap}${c.ngram_max>1?' · bigrams':''}`, ...r});
+    const big=(l,v,col)=>`<div style="flex:1"><div class="hint">${l}</div><div class="big" style="color:${col}">${v}</div></div>`;
+    const col=v=>v>=.9?'var(--green)':v>=.6?'var(--amber)':'var(--red)';
+    $('#evalScore').innerHTML = `<div class="row">${big('Recall@1',r.recall['@1'].toFixed(2),col(r.recall['@1']))}${big('Recall@3',r.recall['@3'].toFixed(2),col(r.recall['@3']))}${big('Recall@5',r.recall['@5'].toFixed(2),col(r.recall['@5']))}${big('MRR',r.mrr.toFixed(3),col(r.mrr))}</div>
+      <div class="hint">${r.n} questions · evaluated in ${ms(r.ms)}. Recall@K: was a chunk from the expected document in the top-K? MRR: mean of 1 / rank of the first correct chunk.</div>`;
+    $('#evalTable').innerHTML = `<table><tr><th>question</th><th>expected</th><th>rank</th><th>top-1 doc</th><th>top score</th></tr>${r.rows.map(x=>`<tr>
+      <td>${esc(x.q)}</td><td>${esc(x.expected)}</td><td class="mono" style="color:${x.rank===1?'var(--green)':x.rank?'var(--amber)':'var(--red)'}">${x.rank??'miss'}</td><td>${esc(x.top_doc)}</td><td class="mono">${x.top_score}</td></tr>`).join('')}</table>`;
+    $('#evalHist').innerHTML = `<table><tr><th>config</th><th>R@1</th><th>R@3</th><th>MRR</th></tr>${S.evalHistory.map(h=>`<tr><td style="font-size:11.5px">${esc(h.label)}</td><td class="mono">${h.recall['@1'].toFixed(2)}</td><td class="mono">${h.recall['@3'].toFixed(2)}</td><td class="mono">${h.mrr.toFixed(3)}</td></tr>`).join('')}</table>`;
+  } catch(e){ toast('<span class="warn">'+esc(e.message)+'</span>'); }
+}
+
+boot();
+</script>
+</body>
+</html>
